@@ -1,0 +1,23 @@
+﻿JustWork auf das Handy bringen
+
+1. JustWork.apk per USB-Kabel in den Ordner "Download" auf dem Handy kopieren.
+2. Auf dem Handy "Eigene Dateien" öffnen, dann Download, dann JustWork.apk antippen.
+3. Fragt das Handy nach unbekannten Apps: für "Eigene Dateien" erlauben.
+4. "Installieren" antippen (bei einer neuen Version "Aktualisieren").
+
+Beim ersten Start fragt die App nach Lohn, Zuschlägen, Steuer, Krankenkasse und
+deinem Namen im Dienstplan. Tippe auf "Lohnabrechnung einlesen", dann füllt sie
+vieles selbst aus. Bitte prüfe die Angaben.
+Danach unten auf "Foto" tippen und ein Foto, ein Bild oder eine PDF einlesen.
+
+Neue Versionen holt sich die App selbst, sobald das Handy Internet hat.
+Von Hand: Einstellungen, ganz unten "Jetzt nach Updates suchen".
+
+Fehlt die Datei JustWork.apk, doppelklicke APK-BAUEN.bat. Sie baut die Datei neu.
+
+WICHTIG: Kopiere den Ordner C:\AndroidTools\JustShift-Schluessel auf einen USB-Stick.
+Ohne diesen Schlüssel kannst du die App später nicht aktualisieren.
+Gib ihn niemandem und lade ihn nirgends hoch.
+
+Brutto und Netto sind eine Schätzung und ersetzen keine Lohnabrechnung.
+Werte für Steuer und Sozialabgaben: Stand Dezember 2026.

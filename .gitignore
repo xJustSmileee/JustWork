@@ -1,0 +1,11 @@
+*.apk
+*.jks
+*.keystore
+keystore.properties
+local.properties
+build-env.bat
+build/
+.gradle/
+.kotlin/
+.claude/
+__pycache__/

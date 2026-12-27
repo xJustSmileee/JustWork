@@ -1,0 +1,7 @@
+build/
+.gradle/
+.kotlin/
+keystore.properties
+*.jks
+build-env.bat
+local.properties
