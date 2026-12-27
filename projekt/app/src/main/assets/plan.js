@@ -159,6 +159,166 @@
     return best;
   }
 
+  // ---------- Wochenplan: Wochentage links, „1. Woche, 2. Woche …“ oben, gilt ab einem Datum ----------
+  const TAGE7 = ['montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag', 'sonntag'];
+  // Buchstaben, die an Stelle einer Ziffer gelesen wurden
+  const ziffern = t => t.replace(/[oODQ]/g, '0').replace(/[sS]/g, '5').replace(/[lI|i]/g, '1').replace(/B/g, '8').replace(/[zZ]/g, '2');
+  const zahlig = t => (t.match(/\d/g) || []).length > 0 && !/[a-zäöüß]{3,}/i.test(t) && /^[\doODQsSlI|iBzZb:.,;\-–—~\s]+$/.test(t);
+  const min = t => +t.slice(0, 2) * 60 + +t.slice(3);
+  const alsZeit = n => { n = ((n % 1440) + 1440) % 1440; return String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0'); };
+  const uhr = z => { if (z.length < 3 || z.length > 4) return null; const h = +z.slice(0, -2), m = +z.slice(-2); return h <= 24 && m < 60 ? hm(h, z.slice(-2)) : null; };
+  // „2130-064S“ → 21:30 bis 06:45; fehlt eine Seite, bleibt sie leer
+  function feldZeit(text) {
+    const t = ziffern(text).replace(/\s+/g, ''), z = t.replace(/\D/g, '');
+    if (z.length === 8) { const von = uhr(z.slice(0, 4)), bis = uhr(z.slice(4)); if (von && bis && von !== bis) return { von, bis }; }
+    const g = t.match(/^\D*?([\d:.,]*)[-–—~]+([\d:.,]*)/);
+    if (g) {
+      const a = g[1].replace(/\D/g, ''), b = g[2].replace(/\D/g, ''), voll = q => uhr(q) || (/^\d{1,2}$/.test(q) && +q <= 24 && a.length < 3 && b.length < 3 ? hm(q, '00') : null);
+      const von = voll(a), bis = voll(b); if (von !== bis) return { von, bis };
+    }
+    return z.length === 4 && /^\d/.test(t) ? { von: uhr(z), bis: null } : { von: null, bis: null };
+  }
+  // Dauer „9:15“ oder „9,25“ in Minuten; beide Lesarten, weil der Trenner oft fehlt
+  function dauern(text) {
+    const z = ziffern(text).replace(/\D/g, ''); if (z.length < 3 || z.length > 4) return [];
+    const h = +z.slice(0, -2), m = +z.slice(-2), r = []; if (m < 60) r.push(h * 60 + m); r.push(Math.round((h + m / 100) * 60)); return r;
+  }
+  const PAUSEN = [0, 15, 20, 30, 45, 60];
+  const spanne = f => f.von && f.bis ? (min(f.bis) - min(f.von) + 1440) % 1440 : null;
+  // Uhrzeit mit der danebenstehenden Dauer vergleichen
+  function feldPruefen(f) {
+    const l = spanne(f); f.ok = false; f.pause = '';
+    if (l == null) return f;
+    for (const p of PAUSEN) if (f.soll.includes(l - p)) { f.ok = true; f.pause = p; return f; }
+    return f;
+  }
+
+  function planStart(W, jetzt) {
+    const heute = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate(), 12), fern = d => Math.round((d - heute) / 864e5), K = [];
+    for (const w of W) {
+      const a = w.t.trim().match(/^ab[.:]?\s*(\d.*)?$/i); if (!a) continue;
+      let rest = a[1] || '', x = w.x + w.w;
+      for (const v of W.filter(v => v !== w && v.x >= w.x + w.w * 0.8 && Math.abs(v.y + v.h / 2 - w.y - w.h / 2) < Math.max(w.h, v.h) * 0.8).sort((p, q) => p.x - q.x)) { if (v.x - x > Math.max(w.h, v.h) * 2.5 || !zahlig(v.t)) break; rest += ' ' + v.t; x = v.x + v.w; }
+      const d = ziffern(rest).match(/(\d{1,2})(?:\s*[.,\/\s]\s*(\d{1,2}))?(?:\s*[.,\/\s]\s*((?:20)?\d\d)(?!\d))?/); if (!d || +d[1] < 1 || +d[1] > 31) continue;
+      // Handschrift: 1 und 4 sehen sich ähnlich, eine zweite 1 geht leicht verloren
+      const roh = d[2] || '', mon = !roh ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [...new Set([+roh, ...(/^[14]{1,2}$/.test(roh) ? [11] : [])])].filter(m => m >= 1 && m <= 12);
+      const jahre = d[3] ? [+d[3] % 100 + 2000] : [-1, 0, 1].map(o => jetzt.getFullYear() + o);
+      for (const j of jahre) for (const m of mon) { const t = new Date(j, m - 1, +d[1], 12); if (t.getMonth() === m - 1 && (d[3] || (fern(t) > -330 && fern(t) < 200))) K.push({ t, q: (t.getDay() === 1 ? 1000 : 0) - Math.abs(fern(t)), sicher: !!roh }); }
+    }
+    if (!K.length) for (const x of W.map(w => w.t).join(' ').matchAll(/\b([0-3]?\d)\.\s?([01]?\d)\.\s?(20[2-4]\d)\b/g)) { const t = new Date(+x[3], +x[2] - 1, +x[1], 12); if (t.getDay() === 1 && Math.abs(fern(t)) < 200) K.push({ t, q: -Math.abs(fern(t)), sicher: true }); }
+    K.sort((a, b) => b.q - a.q);
+    if (K.length) return { start: iso(K[0].t), startSicher: K[0].sicher };
+    return { start: iso(new Date(heute.getFullYear(), heute.getMonth(), heute.getDate() - (heute.getDay() + 6) % 7)), startSicher: false };
+  }
+
+  function wochenplan(W, H, jetzt) {
+    // Wochentage untereinander, auch leicht verlesen („Mortag“)
+    const L = [];
+    for (const w of W) {
+      const c = clean(w.t); let i = -1;
+      if (/^(mo|di|mi|do|fr|sa|so)$/.test(c)) i = (WT[c] + 6) % 7;
+      else if (c === 'sonnabend') i = 5;
+      else if (c.length >= 5) { let b = 3; TAGE7.forEach((n, k) => { const e = dist(c, n); if (e < b) { b = e; i = k; } }); }
+      if (i >= 0) L.push({ w, i, x: w.x, y: w.y + w.h / 2 });
+    }
+    let T = [];
+    for (const s of L) {
+      const c = L.filter(a => Math.abs(a.x - s.x) < H * 6).sort((a, b) => a.y - b.y), v = c.map(a => [a]);
+      for (let k = 0; k < c.length; k++) { for (let n = 0; n < k; n++) if (c[k].i > c[n].i && c[k].y - c[n].y > H * 0.8 && v[n].length + 1 > v[k].length) v[k] = v[n].concat(c[k]); if (v[k].length > T.length) T = v[k]; }
+    }
+    if (T.length < 4) return null;
+    const gap = med(T.slice(1).map((a, k) => (a.y - T[k].y) / (a.i - T[k].i))), rechts = med(T.map(a => a.w.x + a.w.w));
+    const labelY = i => {
+      const t = T.find(a => a.i === i); if (t) return t.y;
+      const l = [...T].reverse().find(a => a.i < i), r = T.find(a => a.i > i);
+      return l && r ? l.y + (r.y - l.y) * (i - l.i) / (r.i - l.i) : l ? l.y + gap * (i - l.i) : r.y - gap * (r.i - i);
+    };
+    // Überschriften „1. Woche“, „Woche 1“
+    let K = [];
+    for (const w of W) {
+      const c = clean(w.t), g = c.match(/^(\d{0,2})([a-zäöü]{4,6})(\d?)$/); if (!g || dist(g[2], 'woche') > 1) continue;
+      const y = w.y + w.h / 2; if (y > labelY(0) + gap * 0.3 || w.x + w.w / 2 < rechts) continue;
+      let n = g[1] || g[3], x0 = w.x, x1 = w.x + w.w;
+      if (!n) { const v = W.find(v => v !== w && /^[1-8][.:]?$/.test(v.t.trim()) && Math.abs(v.y + v.h / 2 - y) < H && (Math.abs(v.x + v.w - w.x) < H * 1.5 || Math.abs(v.x - w.x - w.w) < H * 1.5)); if (!v) continue; n = v.t.trim()[0]; x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x + v.w); }
+      n = g[1].length === 2 && g[1][0] !== g[1][1] ? 0 : +String(n).slice(-1); if (n < 1 || n > 8) continue;
+      K.push({ n, x: (x0 + x1) / 2, y });
+    }
+    K.sort((a, b) => a.x - b.x); K = K.filter((k, i) => !i || k.n > K[i - 1].n);
+    if (!K.length) return null;
+    // Fehlende Überschriften ergänzen
+    const st = K.length > 1 ? (K[K.length - 1].x - K[0].x) / (K[K.length - 1].n - K[0].n) : 0, s = K.length > 1 ? (K[K.length - 1].y - K[0].y) / (K[K.length - 1].x - K[0].x) : 0;
+    if (Math.abs(s) > 0.3 || (K[0].n > 1 && !st)) return null;
+    for (let n = K[K.length - 1].n; n >= 1; n--) if (!K.some(k => k.n === n)) { const o = K.reduce((a, b) => Math.abs(b.n - n) < Math.abs(a.n - n) ? b : a); K.push({ n, x: o.x + st * (n - o.n), y: o.y + s * st * (n - o.n) }); }
+    K.sort((a, b) => a.n - b.n); if (K[0].x < rechts) return null;
+    const N = K.length, breite = st || Math.min(H * 22, (K[0].x - rechts) * 2);
+    const grenze = K.map((k, i) => [i ? (K[i - 1].x + k.x) / 2 : Math.max(rechts, k.x - breite * 0.62), i < N - 1 ? (k.x + K[i + 1].x) / 2 : k.x + breite * 0.56]);
+    const lx = med(T.map(a => a.w.x + a.w.w / 2)), gerade = (x, y) => y - s * (x - lx);
+    const oben = labelY(0) - gap * 0.75, unten = labelY(6) + gap * 0.75, felder = [], summen = K.map(() => []);
+
+    K.forEach((k, i) => {
+      const [x0, x1] = grenze[i], zeilen = [];
+      for (const w of W) {
+        const cx = w.x + w.w / 2, cy = w.y + w.h / 2, y = gerade(cx, cy); if (!zahlig(w.t)) continue;
+        if (y >= unten - gap * 0.35 && cx >= x0 && cx < x1 + breite * 0.12 && dauern(w.t).length) summen[i].push(w);
+        if (cx < x0 || cx >= x1 || y < oben || y >= unten || (cy < k.y + H * 0.8 && Math.abs(cx - k.x) < breite / 2)) continue;
+        const l = zeilen.find(l => Math.abs(l.y - y) < H * 0.65); if (l) { l.w.push(w); l.y += (y - l.y) / l.w.length; } else zeilen.push({ y, w: [w] });
+      }
+      const teile = [];
+      for (const l of zeilen) {
+        l.w.sort((a, b) => a.x - b.x); const g = [];
+        for (const w of l.w) { const v = g[g.length - 1]; if (v && w.x - v.x1 < H * 1.6) { v.t += ' ' + w.t; v.x1 = w.x + w.w; v.y0 = Math.min(v.y0, w.y); v.y1 = Math.max(v.y1, w.y + w.h); } else g.push({ t: w.t, x0: w.x, x1: w.x + w.w, y0: w.y, y1: w.y + w.h }); }
+        teile.push({ y: l.y, g });
+      }
+      const istZeit = o => /[-–—~]/.test(o.t) || o.t.replace(/\D/g, '').length > 4;
+      const zt = teile.flatMap(l => l.g.filter(istZeit)), a = zt.length ? med(zt.map(o => o.x0)) : null, b = zt.length ? Math.max(...zt.map(o => o.x1)) : null;
+      k.a = a; k.b = b;
+      for (const l of teile) {
+        const zeit = l.g.find(o => istZeit(o) || (a != null && o.x0 < (a + b) / 2)) || null;
+        // „21:30 -   06:45“ mit großer Lücke gehört zusammen
+        for (let q = zeit ? l.g.indexOf(zeit) + 1 : 0; zeit && q < l.g.length && !feldZeit(zeit.t).bis && (q < l.g.length - 1 || (b != null && l.g[q].x0 < b - H));) { const v = l.g.splice(q, 1)[0]; zeit.t += (/[-–—~]/.test(zeit.t + v.t) ? ' ' : ' - ') + v.t; zeit.x1 = v.x1; zeit.y0 = Math.min(zeit.y0, v.y0); zeit.y1 = Math.max(zeit.y1, v.y1); }
+        const d = l.g.find(o => o !== zeit && !istZeit(o) && (!zeit || o.x0 > zeit.x1) && dauern(o.t).length);
+        const solo = !zeit && !d ? null : zeit || d; if (!solo) continue;
+        if (!zeit && a == null && N === 1) continue;
+        felder.push({ woche: i, y: l.y, soll: d ? dauern(d.t) : [], roh: zeit ? zeit.t : '', kasten: { x0: zeit ? zeit.x0 : null, x1: d ? d.x0 : null, y0: solo.y0, y1: solo.y1, xe: zeit ? zeit.x1 : null } });
+      }
+    });
+    if (!felder.some(f => f.roh)) return null;
+    // Nur wo die Dauer steht, aber keine Uhrzeit gelesen wurde: Platz der Uhrzeit aus den anderen Wochen ableiten
+    const li = med(K.filter(k => k.a != null).map(k => k.a - k.x)), re = med(K.filter(k => k.b != null).map(k => k.b - k.x));
+    for (const f of felder) {
+      const k = K[f.woche], z = f.kasten, l = k.a != null ? k.a : k.x + li, r = k.b != null ? k.b : k.x + re;
+      Object.assign(f, feldZeit(f.roh)); feldPruefen(f);
+      f.zelle = { x0: Math.min(z.x0 == null ? 1e9 : z.x0, l) - H * 0.9, x1: Math.min(Math.max(z.xe || 0, r) + H * 0.9, z.x1 == null ? 1e9 : z.x1 - H * 0.2), y0: z.y0 - H * 0.35, y1: z.y1 + H * 0.35 };
+    }
+    // Wo beginnt ein Tag? Die Grenze liegt dort, wo möglichst keine Uhrzeit in der Nähe ist
+    const lage = felder.map(f => { let b = 1e9; for (let i = 0; i < 7; i++) { const e = (f.y - labelY(i)) / gap; if (Math.abs(e) < Math.abs(b)) b = e; } return b; });
+    let anf = { q: -9, a: -0.5 };
+    for (let a = -0.66; a <= -0.3; a += 0.02) { let q = 0.2; for (const l of lage) { const e = Math.abs(((l - a + 0.5) % 1 + 1) % 1 - 0.5); q = Math.min(q, e); } q -= Math.abs(a + 0.5) * 0.3; if (q > anf.q) anf = { q, a }; }
+    for (const f of felder) { let t = 0; for (let i = 1; i < 7; i++) if (f.y >= labelY(i) + anf.a * gap) t = i; f.tag = t; }
+    const out = Object.assign({ typ: 'wochen', wochen: N, felder, summen: summen.map(l => l.map(w => dauern(w.t))), zeilen: [], tage: [], H, W }, planStart(W, jetzt));
+    return wochenFertig(out);
+  }
+
+  // Aus den gelesenen Feldern die Tage bauen; wird nach dem Nachlesen noch einmal aufgerufen
+  function wochenFertig(r) {
+    for (const f of r.felder) feldPruefen(f);
+    const gut = r.felder.filter(f => f.ok), ohnePause = gut.length > 0 && gut.every(f => f.pause === 0);
+    for (const f of r.felder) {
+      // Eine Seite fehlt, die Dauer ist aber bekannt: ausrechnen
+      if (!f.ok && ohnePause && f.soll.length && !(f.von && f.bis)) { if (f.von) f.bis = alsZeit(min(f.von) + f.soll[0]); else if (f.bis) f.von = alsZeit(min(f.bis) - f.soll[0]); feldPruefen(f); }
+      if (ohnePause && f.pause === '' && !f.soll.length) f.pause = 0;
+    }
+    r.tage = [];
+    for (let w = 0; w < r.wochen; w++) for (let t = 0; t < 7; t++) {
+      const l = r.felder.filter(f => f.woche === w && f.tag === t).sort((a, b) => a.y - b.y), da = l.filter(f => f.von && f.bis);
+      const zweifel = l.some(f => !(f.von && f.bis) || (f.soll.length && !f.ok));
+      r.tage.push({ woche: w, wt: t, eintrag: l.length ? { roh: l.map(f => f.roh).join(' '), dienste: da.map(f => ({ k: '', art: 'arbeit', von: f.von, bis: f.bis, pause: f.pause })), unklar: zweifel || undefined } : null });
+    }
+    // Wochensumme auf dem Plan als Gegenprobe
+    r.summeFalsch = r.summen.map((s, w) => { if (!s.length) return false; const l = r.felder.filter(f => f.woche === w), n = l.reduce((q, f) => q + (spanne(f) || 0) - (+f.pause || 0), 0); return !s.some(o => o.some(x => Math.abs(x - n) <= 1)); });
+    return r;
+  }
+
   /* opt: { name, arten, jetzt, zeile (y-Mitte einer gewählten Zeile) }
      Ergebnis: { typ, j, m, monatSicher, tage:[{datum, d, eintrag, zelle}], zeilen:[{name,y}], brauchtZeile, band } */
   function erkenne(W, opt) {
@@ -166,6 +326,7 @@
     const leer = { typ: null, tage: [], zeilen: [] };
     if (W.length < 3) return leer;
     const H = med(W.map(w => w.h)), A = anker(W), jetzt = opt.jetzt || new Date(), arten = opt.arten;
+    const wp = wochenplan(W, H, jetzt); if (wp && (wp.wochen > 1 || spalte(A, H).length < 5)) return wp;
     const mj = monatJahr(W);
     const wtW = W.map(w => ({ w, wt: WT[clean(w.t)] })).filter(o => o.wt !== undefined);
     const R = reihe(A, H), S = spalte(A, H);
@@ -410,5 +571,5 @@
     return best;
   }
 
-  g.Plan = { erkenne, deute, zeiten };
+  g.Plan = { erkenne, deute, zeiten, feldZeit, feldPruefen, wochenFertig };
 })(typeof window !== 'undefined' ? window : this);

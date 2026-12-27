@@ -85,7 +85,7 @@ function kalender() {
   let z = '<span></span>'.repeat(v);
   for (let d = 1; d <= n; d++) {
     const t = `${J}-${String(M).padStart(2, '0')}-${String(d).padStart(2, '0')}`, w = (v + d - 1) % 7, ds = S.tage[t] || [];
-    z += `<button class="tag ${w > 4 ? 'we' : ''} ${ft[t] ? 'ft' : ''} ${t === heute() ? 'heute' : ''} ${t === gewaehlt ? 'an' : ''}" data-a="tag" data-v="${t}" aria-label="${esc(datumLang(t) + (ft[t] ? ', ' + ft[t] : '') + (ds.length ? ', ' + ds.map(kurz).join(' und ') : ''))}">${d}${ds.slice(0, 2).map(x => `<span class="chip ${ds.length > 1 ? 'zwei' : ''}" style="background:${farbe(x)}">${esc(kurz(x))}</span>`).join('')}</button>`;
+    z += `<button class="tag ${w > 4 ? 'we' : ''} ${ft[t] ? 'ft' : ''} ${t === heute() ? 'heute' : ''} ${t === gewaehlt ? 'an' : ''}" data-a="tag" data-v="${t}" aria-label="${esc(datumLang(t) + (ft[t] ? ', ' + ft[t] : '') + (ds.length ? ', ' + ds.map(kurz).join(' und ') : ''))}">${d}${ds.slice(0, 2).map(x => `<span class="chip ${ds.length > 1 ? 'zwei' : ''}" style="background:${farbe(x)}">${esc(x.k || x.von || '?')}</span>`).join('')}</button>`;
   }
   const g = lohnDa()
     ? `<button class="geld" data-a="sicht" data-v="gehalt">${bild('geld')}<span class="k">Voraussichtlich netto</span><div class="gross">${eur(o.netto)}</div><div class="reihe"><span class="k">Brutto<b>${eur(o.brutto)}</b></span><span class="k">Stunden<b>${zahl(o.stunden)}</b></span><span class="k">Dienste<b>${o.dienste}</b></span></div></button>`
@@ -347,6 +347,7 @@ async function scanne(datei) {
 async function auswerten(nr) {
   const r = Plan.erkenne(scan.W, { name: S.e.name, arten: S.arten, zeile: scan.zeile });
   if (r.typ === 'reihe' || r.typ === 'gitter') await nachlesen(r);
+  if (r.typ === 'wochen') { await wochenNachlesen(r); r.woche1 = 0; r.dauer = '3'; }
   if (nr !== lauf) return;
   scan.r = r; scan.j = r.j; scan.m = r.m; pruefen();
 }
@@ -421,26 +422,86 @@ async function nachlesen(r) {
   for (const o of off) if (!o.t.eintrag) o.t.eintrag = { roh: '', dienste: [], unklar: true };
 }
 
+// Wochenplan: Uhrzeiten, die nicht zur Dauer daneben passen, vergrößert noch einmal lesen
+async function wochenNachlesen(r) {
+  for (const art of [0, 1]) {
+    const rest = r.felder.filter(f => !f.ok && (!art || f.soll.length || !f.von || !f.bis)); if (!rest.length) break;
+    const Z = 150, [c, x] = leinwand(1000, Z * rest.length + 40); x.imageSmoothingQuality = 'high'; x.filter = art ? 'contrast(1.6)' : 'none';
+    rest.forEach((f, i) => { const z = f.zelle, w = z.x1 - z.x0, h = z.y1 - z.y0, g = Math.min((art ? 60 : 84) / h, 900 / w); x.drawImage(scan.bild, z.x0, z.y0, w, h, 50, 20 + i * Z + 30, w * g, h * g); });
+    let W; try { W = await ocr(c); } catch (e) { console.warn(e); break; }
+    if (window.testProtokoll) window.testProtokoll(c, W);
+    rest.forEach((f, i) => {
+      const t = W.filter(w => { const m = w.y + w.h / 2 - 20; return m >= i * Z && m < (i + 1) * Z; }).sort((a, b) => a.x - b.x).map(w => w.t).join(' '), n = Plan.feldPruefen(Object.assign({ soll: f.soll }, Plan.feldZeit(t)));
+      if (n.ok || (n.von && n.bis && !(f.von && f.bis)) || ((n.von || n.bis) && !f.von && !f.bis)) Object.assign(f, { von: n.von, bis: n.bis, roh: t });
+      Plan.feldPruefen(f);
+    });
+  }
+  Plan.wochenFertig(r);
+}
+
 const revTag = t => { const d = new Date(t.datum + 'T12:00'), v = (scan.j - scan.r.j) * 12 + scan.m - scan.r.m; return v ? new Date(d.getFullYear(), d.getMonth() + v, d.getDate(), 12) : d; };
+function planZeile(t, i) {
+  const d = scan.r.typ === 'wochen' ? null : revTag(t), wo = d ? `am ${d.getDate()}.${d.getMonth() + 1}.` : `${WT7[t.wt]}, ${t.woche + 1}. Woche`, e = t.eintrag, x = e && e.dienste[0], frage = e && (e.unbekannt || e.unklar);
+  const wert = e && e.dienste.length > 1 ? '*' : x ? (x.k && gleich(x) ? x.k : '*') : '';
+  return `<div class="pz ${frage ? 'frage' : ''}"><span>${d ? `<b>${WTAGE[d.getDay()]}</b> ${d.getDate()}.${d.getMonth() + 1}.` : `<b>${WT7[t.wt].slice(0, 2)}</b>`}</span><select data-p="${i}" aria-label="Dienst ${wo}">${frage ? `<option value="?" selected>${e.unbekannt ? 'Kürzel „' + esc(e.unbekannt) + '“?' : 'Nicht lesbar, bitte wählen'}</option>` : ''}<option value="" ${wert === '' && !frage ? 'selected' : ''}>${e && e.frei ? 'Frei' : '–'}</option>${wert === '*' ? `<option value="*" selected>${e.dienste.map(y => (y.k ? esc(y.k) + ' ' : '') + y.von + '–' + y.bis).join(' und ')}</option>` : ''}${S.arten.filter(a => a.art !== 'frei').map(a => `<option value="${esc(a.k)}" ${a.k === wert ? 'selected' : ''}>${esc(a.k)} · ${esc(a.name)}${a.von ? ' ' + a.von + '–' + a.bis : ''}</option>`).join('')}<option value="+">Andere Uhrzeit …</option></select></div>`;
+}
+
+// ---------- Wochenplan mit Startdatum ----------
+const WT7 = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+const DAUER = [['0', 'Nur einmal'], ['3', '3 Monate lang'], ['6', '6 Monate lang'], ['12', 'Ein Jahr lang']];
+const mittag = k => new Date(k + 'T12:00'), plusTage = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12);
+// Alle Kalendertage, die der Plan füllt. Die Startwoche zählt ab ihrem Montag, Tage vor dem Start bleiben frei.
+function wochenTage(r) {
+  const ab = mittag(r.start), mo = plusTage(ab, -((ab.getDay() + 6) % 7)), heute = mittag(Lohn.iso(new Date())), l = [];
+  let ende = plusTage(mo, (r.wochen - r.woche1) * 7 - 1);
+  // Bei Wiederholung zählt die Dauer ab heute, wenn der Plan schon läuft
+  if (r.dauer !== '0') { const v = ab > heute ? ab : heute, e = new Date(v.getFullYear(), v.getMonth() + +r.dauer, v.getDate(), 12); if (e > ende) ende = e; }
+  for (let i = 0, d = mo; d <= ende; d = plusTage(mo, ++i)) if (d >= ab) l.push({ k: Lohn.iso(d), t: r.tage[((r.woche1 + Math.floor(i / 7)) % r.wochen) * 7 + i % 7] });
+  return l;
+}
+const istArbeit = d => d.art === 'arbeit';
+function pruefenWochen() {
+  const r = scan.r, pos = $('#inhalt').scrollTop, l = r.start ? wochenTage(r) : [], n = l.reduce((s, x) => s + (x.t.eintrag && !x.t.eintrag.unklar && !x.t.eintrag.unbekannt && !(S.tage[x.k] || []).some(d => !istArbeit(d)) ? x.t.eintrag.dienste.length : 0), 0);
+  const unklar = r.tage.filter(t => t.eintrag && (t.eintrag.unklar || t.eintrag.unbekannt)).length, alt = l.filter(x => (S.tage[x.k] || []).some(istArbeit)).length, ende = l.length ? mittag(l[l.length - 1].k) : null;
+  const wahl = (id, o, v) => `<select id="${id}">${o.map(([k, t]) => `<option value="${k}" ${k === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  blatt(titel('Stimmt das so?') + `<div class="streifen" id="streifen"></div>
+  <p class="leise">Das ist ein Wochenplan mit ${r.wochen === 1 ? 'einer Woche' : r.wochen + ' Wochen'}.</p>
+  <label class="f"><span>Ab wann gilt der Plan?</span><input type="date" id="wStart" value="${r.start}"></label>${r.startSicher ? '' : '<div class="hin">Das Startdatum konnte ich nicht sicher lesen. Bitte prüfe es.</div>'}
+  ${r.wochen > 1 ? `<label class="f"><span>Mit welcher Woche geht es los?</span>${wahl('wErste', Array.from({ length: r.wochen }, (_, i) => [String(i), `${i + 1}. Woche`]), r.woche1)}</label>` : ''}
+  <label class="f"><span>Wie lange eintragen?</span>${wahl('wDauer', DAUER, r.dauer)}</label>
+  ${ende ? `<p class="leise">Eingetragen wird bis ${ende.getDate()}.${ende.getMonth() + 1}.${ende.getFullYear()}.${r.dauer !== '0' ? ' Der Plan wiederholt sich bis dahin.' : ''}</p>` : ''}
+  ${alt ? `<div class="hin">An ${alt === 1 ? 'einem Tag' : alt + ' Tagen'} in dieser Zeit stehen schon Dienste. Sie werden durch diesen Plan ersetzt. Urlaub und Krankheit bleiben stehen.</div>` : ''}
+  ${unklar ? `<div class="hin">${unklar === 1 ? 'Ein Tag ist' : unklar + ' Tage sind'} nicht sicher lesbar und unten markiert.</div>` : ''}
+  ${Array.from({ length: r.wochen }, (_, w) => `<h3 class="wochenkopf">${w + 1}. Woche</h3>${r.summeFalsch[w] && !r.tage.some(t => t.woche === w && t.geaendert) ? '<div class="hin">Die Stunden passen nicht zur Summe auf dem Plan. Bitte vergleiche diese Woche.</div>' : ''}${r.tage.map((t, i) => t.woche === w ? planZeile(t, i) : '').join('')}`).join('')}
+  <div class="unten"><button class="knopf" data-a="uebernehmen" ${n ? '' : 'disabled'}>${n === 1 ? '1 Dienst' : n + ' Dienste'} in den Kalender übernehmen</button></div>`, true);
+  $('#inhalt').scrollTop = pos; streifen();
+}
+function uebernehmenWochen() {
+  const r = scan.r, l = wochenTage(r); let n = 0, ohne = 0, erster = null; const heute = Lohn.iso(new Date());
+  for (const { k, t } of l) {
+    const e = t.eintrag, alt = S.tage[k] || [];
+    if (e && (e.unklar || e.unbekannt)) { ohne++; continue; }
+    if (alt.some(d => !istArbeit(d))) continue;
+    if (e && e.dienste.length) { S.tage[k] = e.dienste.map(d => Object.assign({}, d)); n += e.dienste.length; if (!erster || erster < heute) erster = k; } else delete S.tage[k];
+  }
+  const z = mittag(erster || r.start); sichern(); J = z.getFullYear(); M = z.getMonth() + 1; gewaehlt = erster; schliesse(); sicht = 'kalender'; zeichne(true);
+  toast(`${n === 1 ? '1 Dienst' : n + ' Dienste'} übernommen.` + (ohne ? ` ${ohne} offene Tage ausgelassen.` : ''));
+}
 function pruefen() {
   const r = scan.r, pos = $('#inhalt').scrollTop;
+  if (r.typ === 'wochen') return pruefenWochen();
   if (!r.typ) return blatt(titel('Kein Dienstplan erkannt') + eule() + '<p style="margin:14px 0">Ich habe in diesem Bild keine Tage gefunden. Achte darauf, dass die Zahlen der Tage scharf und ganz im Bild sind.</p><button class="knopf" data-a="nochmal">Anderes Foto versuchen</button>');
   if (r.brauchtZeile) return blatt(titel('Welche Zeile ist deine?') + `<p class="leise">${S.e.name ? `„${esc(S.e.name)}“ habe ich im Plan nicht gefunden.` : 'Im Plan stehen mehrere Zeilen.'}</p><div class="wahl">${r.zeilen.map((z, i) => `<button data-a="zeile" data-v="${i}">${esc(z.name)}</button>`).join('')}</div><button class="knopf hell" data-a="nochmal">Anderes Foto versuchen</button>`, true);
   const unb = [...new Set(r.tage.filter(t => t.eintrag && t.eintrag.unbekannt).map(t => t.eintrag.unbekannt))], unklar = r.tage.filter(t => t.eintrag && t.eintrag.unklar).length;
   const n = r.tage.reduce((s, t) => s + (t.eintrag ? t.eintrag.dienste.length : 0), 0);
   const monate = []; const jetzt = new Date(); for (let o = -6; o <= 12; o++) { const d = new Date(jetzt.getFullYear(), jetzt.getMonth() + o, 1); monate.push([d.getFullYear() + '-' + (d.getMonth() + 1), MONATE[d.getMonth()] + ' ' + d.getFullYear()]); }
   const akt = scan.j + '-' + scan.m; if (!monate.some(m => m[0] === akt)) monate.unshift([akt, MONATE[scan.m - 1] + ' ' + scan.j]);
-  const zeile = (t, i) => {
-    const d = revTag(t), e = t.eintrag, x = e && e.dienste[0], frage = e && (e.unbekannt || e.unklar);
-    const wert = e && e.dienste.length > 1 ? '*' : x ? (x.k && gleich(x) ? x.k : '*') : '';
-    return `<div class="pz ${frage ? 'frage' : ''}"><span><b>${WTAGE[d.getDay()]}</b> ${d.getDate()}.${d.getMonth() + 1}.</span><select data-p="${i}" aria-label="Dienst am ${d.getDate()}.${d.getMonth() + 1}.">${frage ? `<option value="?" selected>${e.unbekannt ? 'Kürzel „' + esc(e.unbekannt) + '“?' : 'Nicht lesbar, bitte wählen'}</option>` : ''}<option value="" ${wert === '' && !frage ? 'selected' : ''}>${e && e.frei ? 'Frei' : '–'}</option>${wert === '*' ? `<option value="*" selected>${e.dienste.map(y => (y.k ? esc(y.k) + ' ' : '') + y.von + '–' + y.bis).join(' und ')}</option>` : ''}${S.arten.filter(a => a.art !== 'frei').map(a => `<option value="${esc(a.k)}" ${a.k === wert ? 'selected' : ''}>${esc(a.k)} · ${esc(a.name)}${a.von ? ' ' + a.von + '–' + a.bis : ''}</option>`).join('')}<option value="+">Andere Uhrzeit …</option></select></div>`;
-  };
   blatt(titel('Stimmt das so?') + `<div class="streifen" id="streifen"></div>
   <label class="f"><span>Monat</span><select id="pMonat">${monate.map(([v, t]) => `<option value="${v}" ${v === akt ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${r.monatSicher ? '' : '<div class="hin">Den Monat konnte ich nicht lesen. Bitte prüfe ihn.</div>'}
   ${r.zeilenName ? `<p class="leise">Gelesene Zeile: <b>${esc(r.zeilenName)}</b> <button data-a="andere" style="text-decoration:underline;padding:12px 6px">ändern</button></p>` : ''}
   ${unb.map(k => `<div class="hin">Das Kürzel <b>${esc(k)}</b> kenne ich noch nicht.<button class="knopf hell" style="margin-top:8px" data-a="lerne" data-v="${esc(k)}">Uhrzeit für ${esc(k)} eintragen</button></div>`).join('')}
   ${unklar ? `<div class="hin">${unklar === 1 ? 'Ein Feld war' : unklar + ' Felder waren'} nicht lesbar und ${unklar === 1 ? 'ist' : 'sind'} unten markiert.</div>` : ''}
-  <div>${r.tage.map(zeile).join('')}</div>
+  <div>${r.tage.map(planZeile).join('')}</div>
   <div class="unten"><button class="knopf" data-a="uebernehmen" ${n ? '' : 'disabled'}>${n === 1 ? '1 Eintrag' : n + ' Einträge'} in den Kalender übernehmen</button></div>`, true);
   $('#inhalt').scrollTop = pos; streifen();
 }
@@ -459,6 +520,7 @@ function streifen() {
   c.style.height = (r.typ === 'reihe' ? Math.min(110, c.height) : 260) + 'px'; $('#streifen').append(c);
 }
 function uebernehmen() {
+  if (scan.r.typ === 'wochen') return uebernehmenWochen();
   let n = 0, erster = null, ohne = 0;
   for (const t of scan.r.tage) {
     const e = t.eintrag; if (!e) continue; if (e.unbekannt || e.unklar) { ohne++; continue; }
@@ -479,7 +541,7 @@ const A = {
   edart(v) { edLesen(); const a = artVon(v); Object.assign(ed.d, a ? { k: a.k, art: a.art, von: a.von, bis: a.bis, pause: a.pause } : { k: '', art: 'arbeit' }); editor(); },
   edok() {
     edLesen(); const d = ed.d; if (d.art === 'arbeit' && (!d.von || !d.bis || d.von === d.bis)) return toast('Bitte Anfang und Ende eintragen.');
-    if (ed.scan != null) { const t = ed.scan, s = ed.stand; ed = null; scan = s; scan.r.tage[t].eintrag = { roh: '', dienste: [d] }; return pruefen(); }
+    if (ed.scan != null) { const t = ed.scan, s = ed.stand; ed = null; scan = s; scan.r.tage[t].eintrag = { roh: '', dienste: [d] }; scan.r.tage[t].geaendert = true; return pruefen(); }
     const l = S.tage[ed.tag] || (S.tage[ed.tag] = []); if (ed.i >= 0) l[ed.i] = d; else l.push(d); sichern(); schliesse(); zeichne();
   },
   edweg() { const l = S.tage[ed.tag]; l.splice(ed.i, 1); if (!l.length) delete S.tage[ed.tag]; sichern(); schliesse(); zeichne(); },
@@ -532,12 +594,15 @@ document.addEventListener('change', e => {
   if (t.id === 'fPdf') { if (t.files[0]) lesePdf(t.files[0]); return; }
   if (d.az) { const [i, k] = d.az.split('.'), a = S.arten[i]; if (t.value && t.value !== a[k === 'von' ? 'bis' : 'von']) { a[k] = t.value; sichern(); } else { t.value = a[k]; toast('Anfang und Ende müssen verschieden sein.'); } return; }
   if (t.id === 'fDaten') { if (t.files[0]) t.files[0].text().then(x => { const n = JSON.parse(x); if (!n.e || !n.tage) throw 0; S = ergaenze(n); sichern(); thema(); zeichne(); toast('Sicherung geladen.'); }).catch(() => toast('Das ist keine JustWork-Sicherung.')); return; }
+  if (t.id === 'wStart') { if (t.value) { scan.r.start = t.value; scan.r.startSicher = true; } return pruefen(); }
+  if (t.id === 'wErste') { scan.r.woche1 = +t.value; return pruefen(); }
+  if (t.id === 'wDauer') { scan.r.dauer = t.value; return pruefen(); }
   if (t.id === 'pMonat') { [scan.j, scan.m] = t.value.split('-').map(Number); return pruefen(); }
   if (d.p != null) {
     const x = scan.r.tage[+d.p], a = artVon(t.value);
-    if (t.value === '+') { ed = { scan: +d.p, stand: scan, kopf: datumLang(Lohn.iso(revTag(x))), i: -1, d: Object.assign({ k: '', art: 'arbeit', von: '', bis: '', pause: '' }, x.eintrag && x.eintrag.dienste[0]) }; return editor(); }
+    if (t.value === '+') { ed = { scan: +d.p, stand: scan, kopf: scan.r.typ === 'wochen' ? `${WT7[x.wt]}, ${x.woche + 1}. Woche` : datumLang(Lohn.iso(revTag(x))), i: -1, d: Object.assign({ k: '', art: 'arbeit', von: '', bis: '', pause: '' }, x.eintrag && x.eintrag.dienste[0]) }; return editor(); }
     if (t.value === '?' || t.value === '*') return;
-    x.eintrag = a ? { roh: '', dienste: [{ k: a.k, art: a.art, von: a.von, bis: a.bis, pause: a.pause }] } : { roh: '', dienste: [], frei: true }; return pruefen();
+    x.geaendert = true; x.eintrag = a ? { roh: '', dienste: [{ k: a.k, art: a.art, von: a.von, bis: a.bis, pause: a.pause }] } : { roh: '', dienste: [], frei: true }; return pruefen();
   }
   if (d.z) setz(d.z, lesZahl(t.value)); else if (d.w) setz(d.w, d.w === 'stkl' ? +t.value : t.value); else if (d.s) setz(d.s, t.checked); else if (d.t) { if (t.value) setz(d.t, t.value); } else if (d.kasse != null) S.e.kasse = t.value; else return;
   sichern(); thema();

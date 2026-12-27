@@ -3,6 +3,7 @@
 Dienstplan-App für Android: Dienstplan fotografieren, Dienste landen im Kalender, dazu das voraussichtliche Brutto und Netto.
 
 - **Herunterladen:** [neueste Version](https://github.com/xJustSmileee/JustWork/releases/latest), dort `JustWork.apk` antippen und installieren
+- **Wochenpläne** mit „1. Woche, 2. Woche …“ und Startdatum trägt die App fortlaufend ein
 - **Updates** holt sich die App ab Version 1.6.0 selbst
 - Angaben, Fotos und Abrechnungen bleiben auf dem Handy
 
