@@ -4,6 +4,7 @@ Dienstplan-App für Android: Dienstplan fotografieren, Dienste landen im Kalende
 
 - **Herunterladen:** [neueste Version](https://github.com/xJustSmileee/JustWork/releases/latest), dort `JustWork.apk` antippen und installieren
 - **Wochenpläne** mit „1. Woche, 2. Woche …“ und Startdatum trägt die App fortlaufend ein
+- **Web-App** in `docs/`, gebaut mit `python web/web_bauen.py`; Texterkennung läuft im Browser, Fotos verlassen das Gerät nicht
 - **Updates** holt sich die App ab Version 1.6.0 selbst
 - Angaben, Fotos und Abrechnungen bleiben auf dem Handy
 

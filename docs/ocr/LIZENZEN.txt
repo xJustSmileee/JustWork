@@ -1,0 +1,5 @@
+det.onnx: PP-OCRv6_tiny_det, PaddlePaddle, Apache-2.0
+rec.onnx: PP-OCRv6_small_rec, PaddlePaddle, Apache-2.0 (geändert: Ausgabe auf lateinische Zeichen gekürzt)
+  https://huggingface.co/PaddlePaddle, Lizenztext: https://www.apache.org/licenses/LICENSE-2.0
+ort*: ONNX Runtime Web 1.31.1, Microsoft, MIT, https://github.com/microsoft/onnxruntime
+pdf/: PDF.js 6.5.438, Mozilla, Apache-2.0, https://github.com/mozilla/pdf.js
