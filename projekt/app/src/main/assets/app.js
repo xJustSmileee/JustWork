@@ -341,9 +341,17 @@ async function scanne(datei) {
     let bild = await ladeBild(datei), best = null;
     for (const v of W3 ? await W3.folge(bild) : [0, 1, 3, 2]) {
       const c = v ? drehe(bild, v) : bild, W = await ocr(c); if (nr !== lauf) return;
-      const r = Plan.erkenne(W, { name: S.e.name, arten: S.arten }), q = r.tage.length || (r.brauchtZeile ? 10 : 0);
+      const r = Plan.erkenne(W, { name: S.e.name, arten: S.arten }), q = r.wochenplan ? 40 : r.tage.length || (r.brauchtZeile ? 10 : 0);
       if (!best || q > best.q) best = { q, c, W };
       if (q >= 5) break;
+    }
+    // Schräg fotografierte Wochenpläne gerade drehen und noch einmal lesen
+    const w = Plan.erkenne(best.W, { name: S.e.name, arten: S.arten });
+    if (w.typ === 'wochen' && Math.abs(w.schraeg) > 0.045) {
+      const g = -Math.atan(w.schraeg), a = best.c, si = Math.abs(Math.sin(g)), co = Math.cos(g), [c, x] = leinwand(a.width * co + a.height * si, a.width * si + a.height * co);
+      x.imageSmoothingQuality = 'high'; x.translate(c.width / 2, c.height / 2); x.rotate(g); x.drawImage(a, -a.width / 2, -a.height / 2);
+      const W = await ocr(c); if (nr !== lauf) return;
+      const n = Plan.erkenne(W, { name: S.e.name, arten: S.arten }); if (n.typ === 'wochen' && n.wochen >= w.wochen) best = { q: 21, c, W };
     }
     scan = { bild: best.c, W: best.W, zeile: null };
     await auswerten(nr);
@@ -500,7 +508,7 @@ function uebernehmenWochen() {
 function pruefen() {
   const r = scan.r, pos = $('#inhalt').scrollTop;
   if (r.typ === 'wochen') return pruefenWochen();
-  if (!r.typ) return blatt(titel('Kein Dienstplan erkannt') + eule() + '<p style="margin:14px 0">Ich habe in diesem Bild keine Tage gefunden. Achte darauf, dass die Zahlen der Tage scharf und ganz im Bild sind.</p><button class="knopf" data-a="nochmal">Anderes Foto versuchen</button>');
+  if (!r.typ) return blatt(titel('Kein Dienstplan erkannt') + eule() + '<p style="margin:14px 0">' + (r.wochenplan ? 'Das sieht nach einem Wochenplan aus, aber ich konnte „1. Woche“, „2. Woche“ und so weiter nicht lesen. Fotografiere den Plan bitte noch einmal näher und gerade von oben, mit den Überschriften im Bild.' : 'Ich habe in diesem Bild keine Tage gefunden. Achte darauf, dass die Zahlen der Tage scharf und ganz im Bild sind.') + '</p><button class="knopf" data-a="nochmal">Anderes Foto versuchen</button>');
   if (r.brauchtZeile) return blatt(titel('Welche Zeile ist deine?') + `<p class="leise">${S.e.name ? `„${esc(S.e.name)}“ habe ich im Plan nicht gefunden.` : 'Im Plan stehen mehrere Zeilen.'}</p><div class="wahl">${r.zeilen.map((z, i) => `<button data-a="zeile" data-v="${i}">${esc(z.name)}</button>`).join('')}</div><button class="knopf hell" data-a="nochmal">Anderes Foto versuchen</button>`, true);
   const unb = [...new Set(r.tage.filter(t => t.eintrag && t.eintrag.unbekannt).map(t => t.eintrag.unbekannt))], unklar = r.tage.filter(t => t.eintrag && t.eintrag.unklar).length;
   const n = r.tage.reduce((s, t) => s + (t.eintrag ? t.eintrag.dienste.length : 0), 0);

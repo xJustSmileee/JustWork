@@ -211,6 +211,8 @@
     return { start: iso(new Date(heute.getFullYear(), heute.getMonth(), heute.getDate() - (heute.getDay() + 6) % 7)), startSicher: false };
   }
 
+  // Zeilen unter dem Plan, die keine Namen sind
+  const KEINNAME = /^\W*(sum\b|summe|je woche|w.ch\.?\b|wochen|durchschn|arbeitszeit|bemerk|gesamt)/i; let wochentage = 0;
   function wochenplan(W, H, jetzt) {
     // Wochentage untereinander, auch leicht verlesen („Mortag“)
     const L = [];
@@ -226,7 +228,7 @@
       const c = L.filter(a => Math.abs(a.x - s.x) < H * 6).sort((a, b) => a.y - b.y), v = c.map(a => [a]);
       for (let k = 0; k < c.length; k++) { for (let n = 0; n < k; n++) if (c[k].i > c[n].i && c[k].y - c[n].y > H * 0.8 && v[n].length + 1 > v[k].length) v[k] = v[n].concat(c[k]); if (v[k].length > T.length) T = v[k]; }
     }
-    if (T.length < 4) return null;
+    wochentage = T.length; if (T.length < 4) return null;
     const gap = med(T.slice(1).map((a, k) => (a.y - T[k].y) / (a.i - T[k].i))), rechts = med(T.map(a => a.w.x + a.w.w));
     const labelY = i => {
       const t = T.find(a => a.i === i); if (t) return t.y;
@@ -295,7 +297,10 @@
     const li = med(K.filter(k => k.a != null).map(k => k.a - k.x)), re = med(K.filter(k => k.b != null).map(k => k.b - k.x));
     for (const f of felder) {
       const k = K[f.woche], z = f.kasten, l = k.a != null ? k.a : k.x + li, r = k.b != null ? k.b : k.x + re;
-      Object.assign(f, feldZeit(f.roh)); feldPruefen(f);
+      Object.assign(f, feldZeit(f.roh));
+      // Steht nur eine Uhrzeit da, entscheidet ihr Platz, ob sie Anfang oder Ende ist
+      if (f.von && !f.bis && !/[-–—~]/.test(f.roh) && z.x0 > l + (r - l) * 0.35) { f.bis = f.von; f.von = null; }
+      feldPruefen(f);
       f.zelle = { x0: Math.min(z.x0 == null ? 1e9 : z.x0, l) - H * 0.9, x1: Math.min(Math.max(z.xe || 0, r) + H * 0.9, z.x1 == null ? 1e9 : z.x1 - H * 0.2), y0: z.y0 - H * 0.35, y1: z.y1 + H * 0.35 };
     }
     // Wo beginnt ein Tag? Die Grenze liegt dort, wo möglichst keine Uhrzeit in der Nähe ist
@@ -303,7 +308,7 @@
     let anf = { q: -9, a: -0.5 };
     for (let a = -0.66; a <= -0.3; a += 0.02) { let q = 0.2; for (const l of lage) { const e = Math.abs(((l - a + 0.5) % 1 + 1) % 1 - 0.5); q = Math.min(q, e); } q -= Math.abs(a + 0.5) * 0.3; if (q > anf.q) anf = { q, a }; }
     for (const f of felder) { let t = 0; for (let i = 1; i < 7; i++) if (f.y >= labelY(i) + anf.a * gap) t = i; f.tag = t; }
-    const out = Object.assign({ typ: 'wochen', wochen: N, felder, summen: summen.map(l => l.map(w => dauern(w.t))), zeilen: [], tage: [], H, W }, planStart(W, jetzt));
+    const out = Object.assign({ typ: 'wochen', schraeg: s, wochen: N, felder, summen: summen.map(l => l.map(w => dauern(w.t))), zeilen: [], tage: [], H, W }, planStart(W, jetzt));
     return wochenFertig(out);
   }
 
@@ -334,7 +339,7 @@
     const leer = { typ: null, tage: [], zeilen: [] };
     if (W.length < 3) return leer;
     const H = med(W.map(w => w.h)), A = anker(W), jetzt = opt.jetzt || new Date(), arten = opt.arten;
-    const wp = wochenplan(W, H, jetzt); if (wp && (wp.wochen > 1 || spalte(A, H).length < 5)) return wp;
+    wochentage = 0; const wp = wochenplan(W, H, jetzt); if (wp && (wp.wochen > 1 || spalte(A, H).length < 5)) return wp;
     const mj = monatJahr(W);
     const wtW = W.map(w => ({ w, wt: WT[clean(w.t)] })).filter(o => o.wt !== undefined);
     const R = reihe(A, H), S = spalte(A, H);
@@ -471,6 +476,8 @@
       if (l) { l.w.push(w); l.y = (l.y * (l.w.length - 1) + c) / l.w.length; } else zl.push({ y: c, w: [w] });
     }
     out.zeilen = zl.map(z => ({ y: z.y, name: z.w.sort((a, b) => a.x - b.x).map(w => w.t).join(' ') }));
+    // Wochentage links und darunter nur Summenzeilen: ein Wochenplan, dessen Überschriften nicht lesbar waren
+    if (wochentage >= 4 && out.zeilen.filter(z => KEINNAME.test(z.name)).length >= Math.max(2, out.zeilen.length / 2)) return Object.assign(leer, { wochenplan: true });
     let zy = null, hoehe = zl.length > 1 ? med(zl.slice(1).map((z, i) => z.y - zl[i].y)) : H * 3;
     if (opt.zeile != null) zy = opt.zeile;
     else if (opt.name && zl.length) { const t = nameFinden(nw, opt.name); if (t) zy = zl.find(z => z.w.includes(t.w)).y; }
