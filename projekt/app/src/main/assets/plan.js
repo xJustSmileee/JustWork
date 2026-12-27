@@ -196,7 +196,7 @@
   function planStart(W, jetzt) {
     const heute = new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate(), 12), fern = d => Math.round((d - heute) / 864e5), K = [];
     for (const w of W) {
-      const a = w.t.trim().match(/^ab[.:]?\s*(\d.*)?$/i); if (!a) continue;
+      const a = w.t.trim().match(/^a[b56][.:]?\s*(\d.*)?$/i); if (!a) continue;
       let rest = a[1] || '', x = w.x + w.w;
       for (const v of W.filter(v => v !== w && v.x >= w.x + w.w * 0.8 && Math.abs(v.y + v.h / 2 - w.y - w.h / 2) < Math.max(w.h, v.h) * 0.8).sort((p, q) => p.x - q.x)) { if (v.x - x > Math.max(w.h, v.h) * 2.5 || !zahlig(v.t)) break; rest += ' ' + v.t; x = v.x + v.w; }
       const d = ziffern(rest).match(/(\d{1,2})(?:\s*[.,\/\s]\s*(\d{1,2}))?(?:\s*[.,\/\s]\s*((?:20)?\d\d)(?!\d))?/); if (!d || +d[1] < 1 || +d[1] > 31) continue;
@@ -236,18 +236,26 @@
     // Überschriften „1. Woche“, „Woche 1“
     let K = [];
     for (const w of W) {
-      const c = clean(w.t), g = c.match(/^(\d{0,2})([a-zäöü]{4,6})(\d?)$/); if (!g || dist(g[2], 'woche') > 1) continue;
+      const g = clean(w.t).match(/^(\d{0,2})([a-zäöü]{4,6})(\d?)$/); if (!g || dist(g[2], 'woche') > 2) continue;
       const y = w.y + w.h / 2; if (y > labelY(0) + gap * 0.3 || w.x + w.w / 2 < rechts) continue;
       let n = g[1] || g[3], x0 = w.x, x1 = w.x + w.w;
-      if (!n) { const v = W.find(v => v !== w && /^[1-8][.:]?$/.test(v.t.trim()) && Math.abs(v.y + v.h / 2 - y) < H && (Math.abs(v.x + v.w - w.x) < H * 1.5 || Math.abs(v.x - w.x - w.w) < H * 1.5)); if (!v) continue; n = v.t.trim()[0]; x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x + v.w); }
-      n = g[1].length === 2 && g[1][0] !== g[1][1] ? 0 : +String(n).slice(-1); if (n < 1 || n > 8) continue;
-      K.push({ n, x: (x0 + x1) / 2, y });
+      if (!n) { const v = W.find(v => v !== w && /^[1-8TIl|Z][.:,]?$/.test(v.t.trim()) && Math.abs(v.y + v.h / 2 - y) < H && (Math.abs(v.x + v.w - w.x) < H * 1.5 || Math.abs(v.x - w.x - w.w) < H * 1.5)); if (v) { n = v.t.trim()[0]; x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x + v.w); } }
+      n = g[1].length === 2 && g[1][0] !== g[1][1] ? 0 : +String(n).slice(-1) || 0; if (n > 8 || (g[1].length === 2 && !n)) continue;
+      K.push({ n, x: (x0 + x1) / 2, y, e: dist(g[2], 'woche') });
     }
-    K.sort((a, b) => a.x - b.x); K = K.filter((k, i) => !i || k.n > K[i - 1].n);
-    if (!K.length) return null;
-    // Fehlende Überschriften ergänzen
-    const st = K.length > 1 ? (K[K.length - 1].x - K[0].x) / (K[K.length - 1].n - K[0].n) : 0, s = K.length > 1 ? (K[K.length - 1].y - K[0].y) / (K[K.length - 1].x - K[0].x) : 0;
+    // Eine einzelne Ziffer ist schnell verlesen: Die Wochen über den gleichmäßigen Abstand der Spalten durchzählen
+    K = K.filter(k => k.e < 2 || K.some(o => o !== k && o.e < 2 && Math.abs(o.y - k.y) < Math.max(H, Math.abs(o.x - k.x) * 0.12)));
+    if (!K.some(k => k.n)) return null;
+    K.sort((a, b) => a.x - b.x); K = K.filter((k, i) => !i || k.x - K[i - 1].x > H * 3);
+    const st = K.length > 1 ? Math.min(...K.slice(1).map((k, i) => k.x - K[i].x)) : 0, s = K.length > 1 ? (K[K.length - 1].y - K[0].y) / (K[K.length - 1].x - K[0].x) : 0;
     if (Math.abs(s) > 0.3 || (K[0].n > 1 && !st)) return null;
+    if (st) {
+      let i = 0; K.forEach((k, q) => { if (q) i += Math.max(1, Math.round((k.x - K[q - 1].x) / st)); k.i = i; });
+      const lage = Math.max(1, Math.round((K[0].x - rechts) / st)), stimmen = {}; for (const k of K) if (k.n - k.i >= 1) stimmen[k.n - k.i] = (stimmen[k.n - k.i] || 0) + 1;
+      const o = +Object.keys(stimmen).sort((a, b) => stimmen[b] - stimmen[a] || Math.abs(a - lage) - Math.abs(b - lage))[0] || lage;
+      for (const k of K) k.n = k.i + o; if (K[K.length - 1].n > 8) return null;
+    }
+    // Fehlende Überschriften ergänzen
     for (let n = K[K.length - 1].n; n >= 1; n--) if (!K.some(k => k.n === n)) { const o = K.reduce((a, b) => Math.abs(b.n - n) < Math.abs(a.n - n) ? b : a); K.push({ n, x: o.x + st * (n - o.n), y: o.y + s * st * (n - o.n) }); }
     K.sort((a, b) => a.n - b.n); if (K[0].x < rechts) return null;
     const N = K.length, breite = st || Math.min(H * 22, (K[0].x - rechts) * 2);

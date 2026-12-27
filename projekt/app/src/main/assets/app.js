@@ -1,5 +1,6 @@
 'use strict';
-const N = window.JustWorkNative, $ = s => document.querySelector(s);
+// In der Android-App übernimmt N die Handy-Funktionen, im Browser W (web.js)
+const N = window.JustWorkNative, W3 = window.JustWorkWeb, LESER = N || W3, GERAET = N || !W3 ? 'Handy' : 'Gerät', $ = s => document.querySelector(s);
 const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const WTAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const FARBEN = ['#9a5b00', '#b8433a', '#4a51c4', '#1c7360', '#8a3f8f', '#2b6cb0', '#59627a', '#a1386b'];
@@ -60,15 +61,17 @@ const dienstBild = d => { if (d.art !== 'arbeit') return bild({ urlaub: 'urlaub'
 let tt; function toast(t) { $('#toast').textContent = t; $('#toast').classList.add('auf'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('auf'), 3200); }
 const artVon = k => S.arten.find(a => a.k === k);
 const farbe = d => { const a = d.k && artVon(d.k); return a ? a.farbe : d.art === 'urlaub' ? '#1c7360' : d.art === 'arbeit' ? '#2b6cb0' : '#59627a'; };
-const kurz = d => d.k || (d.von ? d.von.replace(/^0/, '').replace(':00', '') + '–' + d.bis.replace(/^0/, '').replace(':00', '') : '?');
+// Freie Tage stehen als eigener Eintrag im Kalender und zählen nicht zum Lohn
+const istFrei = d => d.art === 'frei', freiArt = () => S.arten.find(istFrei), freiTag = () => { const a = freiArt(); return { k: a ? a.k : '', art: 'frei' }; };
+const kurz = d => istFrei(d) ? 'Frei' : d.k || (d.von ? d.von.replace(/^0/, '').replace(':00', '') + '–' + d.bis.replace(/^0/, '').replace(':00', '') : '?');
 const datumLang = t => new Date(t + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
-const diensteText = d => d.art === 'arbeit' ? `${d.von}–${d.bis} · ${zahl(Lohn.dauer(d).netto / 60)} Std.` : (S.arten.find(a => a.art === d.art) || {}).name || d.art;
+const diensteText = d => d.art === 'arbeit' ? `${d.von}–${d.bis} · ${zahl(Lohn.dauer(d).netto / 60)} Std.` : istFrei(d) ? 'kein Dienst' : (S.arten.find(a => a.art === d.art) || {}).name || d.art;
 const lohnDa = () => S.e.lohnart === 'fest' ? S.e.gehalt > 0 : S.e.stundenlohn > 0;
 
 function thema() {
   const x = DESIGNS[S.e.design], w = document.documentElement;
   const d = S.e.dunkel === 'an' || (S.e.dunkel === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches);
-  w.dataset.design = S.e.design; w.toggleAttribute('data-dunkel', d); if (N) N.bars(d, ...(d ? x.dunkel : x.hell));
+  w.dataset.design = S.e.design; w.toggleAttribute('data-dunkel', d); if (LESER) LESER.bars(d, ...(d ? x.dunkel : x.hell));
 }
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', thema);
 
@@ -85,7 +88,7 @@ function kalender() {
   let z = '<span></span>'.repeat(v);
   for (let d = 1; d <= n; d++) {
     const t = `${J}-${String(M).padStart(2, '0')}-${String(d).padStart(2, '0')}`, w = (v + d - 1) % 7, ds = S.tage[t] || [];
-    z += `<button class="tag ${w > 4 ? 'we' : ''} ${ft[t] ? 'ft' : ''} ${t === heute() ? 'heute' : ''} ${t === gewaehlt ? 'an' : ''}" data-a="tag" data-v="${t}" aria-label="${esc(datumLang(t) + (ft[t] ? ', ' + ft[t] : '') + (ds.length ? ', ' + ds.map(kurz).join(' und ') : ''))}">${d}${ds.slice(0, 2).map(x => `<span class="chip ${ds.length > 1 ? 'zwei' : ''}" style="background:${farbe(x)}">${esc(x.k || x.von || '?')}</span>`).join('')}</button>`;
+    z += `<button class="tag ${w > 4 ? 'we' : ''} ${ft[t] ? 'ft' : ''} ${t === heute() ? 'heute' : ''} ${t === gewaehlt ? 'an' : ''}" data-a="tag" data-v="${t}" aria-label="${esc(datumLang(t) + (ft[t] ? ', ' + ft[t] : '') + (ds.length ? ', ' + ds.map(kurz).join(' und ') : ''))}">${d}${ds.slice(0, 2).map(x => istFrei(x) ? '<span class="chip frei">Frei</span>' : `<span class="chip ${ds.length > 1 ? 'zwei' : ''}" style="background:${farbe(x)}">${esc(x.k || x.von || '?')}</span>`).join('')}</button>`;
   }
   const g = lohnDa()
     ? `<button class="geld" data-a="sicht" data-v="gehalt">${bild('geld')}<span class="k">Voraussichtlich netto</span><div class="gross">${eur(o.netto)}</div><div class="reihe"><span class="k">Brutto<b>${eur(o.brutto)}</b></span><span class="k">Stunden<b>${zahl(o.stunden)}</b></span><span class="k">Dienste<b>${o.dienste}</b></span></div></button>`
@@ -93,7 +96,7 @@ function kalender() {
   let tag = '';
   if (gewaehlt && gewaehlt.startsWith(`${J}-${String(M).padStart(2, '0')}`)) {
     const ds = S.tage[gewaehlt] || [];
-    tag = `<div class="karte"><h2>${datumLang(gewaehlt)}</h2>${ft[gewaehlt] ? `<p class="leise">Feiertag: ${ft[gewaehlt]}</p>` : ''}${ds.map((d, i) => `<button class="dienst" data-a="bearbeite" data-v="${i}"><span class="p" style="background:${farbe(d)}">${esc(d.k || '•')}</span><span class="g">${esc((artVon(d.k) || {}).name || 'Dienst')}<br><small>${diensteText(d)}${d.notiz ? ' · ' + esc(d.notiz) : ''}</small></span>${dienstBild(d)}</button>`).join('') || `<div class="leer">${bild('haus')}<p class="leise">Kein Dienst eingetragen.</p></div>`}<button class="knopf hell" data-a="bearbeite" data-v="-1">Dienst eintragen</button></div>`;
+    tag = `<div class="karte"><h2>${datumLang(gewaehlt)}</h2>${ft[gewaehlt] ? `<p class="leise">Feiertag: ${ft[gewaehlt]}</p>` : ''}${ds.map((d, i) => `<button class="dienst" data-a="bearbeite" data-v="${i}"><span class="p" style="background:${farbe(d)}">${istFrei(d) ? '–' : esc(d.k || '•')}</span><span class="g">${esc((artVon(d.k) || {}).name || (istFrei(d) ? 'Frei' : 'Dienst'))}<br><small>${diensteText(d)}${d.notiz ? ' · ' + esc(d.notiz) : ''}</small></span>${dienstBild(d)}</button>`).join('') || `<div class="leer">${bild('haus')}<p class="leise">Kein Dienst eingetragen.</p></div>`}${ds.some(istFrei) ? '<button class="knopf hell" data-a="bearbeite" data-v="-1">Doch einen Dienst eintragen</button>' : `<div class="duo"><button class="knopf hell" data-a="bearbeite" data-v="-1">Dienst eintragen</button>${ds.length ? '' : '<button class="knopf hell" data-a="freitag">Frei eintragen</button>'}</div>`}</div>`;
   }
   return kopf() + g + `<div class="karte"><div class="wt">${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map(x => `<span>${x}</span>`).join('')}</div><div class="tage">${z}</div></div>` + tag;
 }
@@ -102,7 +105,7 @@ function gehalt() {
   const e = S.e, o = Lohn.monat(e, S.tage, J, M);
   const z = (n, b, k, kl) => `<div class="z ${kl || ''}"><span>${n}${k ? `<small>${k}</small>` : ''}</span><span>${kl === 'minus' ? '−' : ''}${eur(b)}</span></div>`, w = (n, b, k) => b ? z(n, b, k, 'minus') : '';
   if (!lohnDa()) return kopf() + `<div class="karte"><h2 class="b">${bild('geld')}Noch kein Lohn eingetragen</h2><p class="leise" style="margin-bottom:12px">Trag deinen Stundenlohn oder dein Monatsgehalt ein.</p><button class="knopf" data-a="lohn">Lohn eintragen</button></div>`;
-  const p = e.zuschlag, frei = o.urlaub + o.krank;
+  const p = e.zuschlag, frei = o.urlaub + o.krank, mon = `${J}-${String(M).padStart(2, '0')}`, freie = Object.keys(S.tage).filter(k => k.startsWith(mon) && S.tage[k].some(istFrei)).length;
   return kopf() + `<div class="geld">${bild('geld')}<span class="k">Voraussichtlich netto</span><div class="gross">${eur(o.netto)}</div><div class="reihe"><span class="k">Brutto<b>${eur(o.brutto)}</b></span><span class="k">Abzüge<b>${eur(o.abzug)}</b></span></div></div>
   <div class="karte"><h2 class="b">${bild('kalender')}Verdienst</h2>
   ${e.lohnart === 'fest' ? z('Monatsgehalt', o.grund) : z('Grundlohn', o.grund, `${zahl(o.stunden)} Std. × ${eur(o.stundensatz)}`)}
@@ -111,7 +114,7 @@ function gehalt() {
   ${z('Brutto', o.brutto, o.stfrei ? `davon ${eur(o.stfrei)} steuerfrei` : '', 's')}</div>
   <div class="karte"><h2 class="b">${bild('blatt')}Abzüge</h2>${w('Lohnsteuer', o.lst, 'Steuerklasse ' + ['', 'I', 'II', 'III', 'IV', 'V', 'VI'][e.stkl])}${w('Solidaritätszuschlag', o.soli)}${w('Kirchensteuer', o.kist)}${w('Krankenversicherung', o.kv, esc(e.kasse || 'Durchschnittlicher Zusatzbeitrag'))}${w('Private Krankenversicherung', o.pkv, 'Dein Anteil')}${w('Pflegeversicherung', o.pv)}${w('Rentenversicherung', o.rv)}${w('Arbeitslosenversicherung', o.av)}${o.abzug ? '' : '<p class="leise">Keine Abzüge bei diesem Verdienst.</p>'}${z('Netto', o.netto, '', 's')}</div>
   ${o.warnMini ? `<div class="hin">Der Verdienst liegt über der Minijob-Grenze von ${eur(Lohn.svJahr(J).mini)}. Dann können Steuern und Abgaben anfallen, die hier nicht abgezogen sind.</div>` : ''}
-  <div class="karte"><h2 class="b">${bild('uhr')}Arbeitszeit</h2><div class="z"><span>Gearbeitet<small>${o.dienste} Dienste</small></span><span>${zahl(o.minuten / 60)} Std.</span></div>${frei ? `<div class="z"><span>Urlaub und Krank<small>${frei} Tage</small></span><span>${zahl(o.minFrei / 60)} Std.</span></div>` : ''}${e.wochenStd ? `<div class="z"><span>Soll im Durchschnitt<small>${zahl(e.wochenStd)} Std. pro Woche</small></span><span>${zahl(o.sollStd, 1)} Std.</span></div>` : ''}</div>
+  <div class="karte"><h2 class="b">${bild('uhr')}Arbeitszeit</h2><div class="z"><span>Gearbeitet<small>${o.dienste} Dienste</small></span><span>${zahl(o.minuten / 60)} Std.</span></div>${frei ? `<div class="z"><span>Urlaub und Krank<small>${frei === 1 ? '1 Tag' : frei + ' Tage'}</small></span><span>${zahl(o.minFrei / 60)} Std.</span></div>` : ''}${freie ? `<div class="z"><span>Frei</span><span>${freie === 1 ? '1 Tag' : freie + ' Tage'}</span></div>` : ''}${e.wochenStd ? `<div class="z"><span>Soll im Durchschnitt<small>${zahl(e.wochenStd)} Std. pro Woche</small></span><span>${zahl(o.sollStd, 1)} Std.</span></div>` : ''}</div>
   <p class="karte leise">Schätzung, keine Lohnabrechnung.${o.midi ? ' Gerechnet mit den günstigeren Abgaben im Übergangsbereich bis 2.000 €.' : ''}${J >= 2027 ? ' Die Lohnsteuer folgt den Regeln von 2026, die Arbeitgeber ab Januar 2027 vorerst weiter anwenden.' : ''}${J > 2027 || J < 2026 ? ' Für dieses Jahr sind keine eigenen Werte hinterlegt.' : ''} Nachtdienste zählen zu dem Monat, in dem sie beginnen.</p>`;
 }
 
@@ -157,20 +160,20 @@ function einstellungen() {
     `<div class="designs">${Object.entries(DESIGNS).map(([k, x]) => `<button data-a="design" data-v="${k}" class="${k === e.design ? 'an' : ''}" aria-pressed="${k === e.design}"><span>${x.bild.map(b => `<i style="background-image:url(img/${b}-kopf.webp)"></i>`).join('')}</span>${x.name}</button>`).join('')}</div>`) +
   abschnitt('app', 'Einrichtung und Sicherung', '',
     '<button class="knopf hell" data-a="einrichten">Einrichtung noch einmal starten</button><button class="knopf hell" data-a="export">Sicherung speichern</button><button class="knopf hell" data-a="import">Sicherung laden</button><button class="knopf rot" data-a="leeren">Alle Dienste löschen</button>') +
-  `<div class="karte"><h2>Version ${VERSION}</h2>${neueApk ? '<p class="hin">Es gibt eine neue Version, die du einmal neu installieren musst. Deine Einträge bleiben erhalten.</p><button class="knopf" data-a="apk">Neue Version herunterladen</button>' : `<p class="leise">Updates kommen von selbst, sobald du Internet hast.</p>${kannUpdate ? '<button class="knopf hell" style="margin-top:10px" data-a="update">Jetzt nach Updates suchen</button>' : ''}`}</div><p class="karte leise">Deine Angaben, Fotos und Abrechnungen bleiben auf deinem Handy. Ins Internet geht die App nur, um neue Versionen zu laden.</p>`;
+  `<div class="karte"><h2>Version ${VERSION}</h2>${neueApk ? '<p class="hin">Es gibt eine neue Version, die du einmal neu installieren musst. Deine Einträge bleiben erhalten.</p><button class="knopf" data-a="apk">Neue Version herunterladen</button>' : `<p class="leise">Updates kommen von selbst, sobald du Internet hast.</p>${kannUpdate ? '<button class="knopf hell" style="margin-top:10px" data-a="update">Jetzt nach Updates suchen</button>' : ''}`}</div>${W3 ? W3.karte() : ''}<p class="karte leise">Deine Angaben, Fotos und Abrechnungen bleiben auf deinem ${GERAET}. Ins Internet geht die App nur, um neue Versionen ${W3 ? 'und die Texterkennung ' : ''}zu laden.</p>`;
 }
 
 // ---------- Fenster ----------
 let zu = null;
 function blatt(html, voll) { $('#inhalt').innerHTML = html; $('#blatt').className = 'auf' + (voll ? ' voll' : ''); }
-function schliesse() { if (zweck === 'lohn' && N) N.aufraeumen(); $('#blatt').className = ''; $('#inhalt').innerHTML = ''; scan = null; ed = null; schritt = null; zweck = 'plan'; fund = null; lauf++; }
+function schliesse() { if (zweck === 'lohn' && LESER) LESER.aufraeumen(); $('#blatt').className = ''; $('#inhalt').innerHTML = ''; scan = null; ed = null; schritt = null; zweck = 'plan'; fund = null; lauf++; }
 const titel = t => `<div class="titel"><h2>${t}</h2><button class="rund" data-a="zu" aria-label="Schließen">${icon.x}</button></div>`;
 $('#blatt').addEventListener('click', e => { if (e.target.id === 'blatt') A.zu(); });
 
 // ---------- Einrichtung beim ersten Start ----------
 let schritt = null;
 const SCHRITTE = [
-  ['Willkommen bei JustWork', () => `<p style="margin-bottom:10px">Fotografiere deinen Dienstplan, und die App trägt deine Dienste in den Kalender ein. Dazu siehst du, was du im Monat voraussichtlich verdienst.</p><p style="margin-bottom:10px">Dafür braucht sie ein paar Angaben. Am schnellsten geht es, wenn du deine letzte Lohnabrechnung einliest. Du kannst alles auch selbst eintragen.</p><p class="leise">Alles bleibt auf deinem Handy. Du kannst jede Angabe später in den Einstellungen ändern.</p><button class="quelle" style="margin-top:14px" data-a="zettel">${bild('blatt')}Lohnabrechnung einlesen</button>`],
+  ['Willkommen bei JustWork', () => `<p style="margin-bottom:10px">Fotografiere deinen Dienstplan, und die App trägt deine Dienste in den Kalender ein. Dazu siehst du, was du im Monat voraussichtlich verdienst.</p><p style="margin-bottom:10px">Dafür braucht sie ein paar Angaben. Am schnellsten geht es, wenn du deine letzte Lohnabrechnung einliest. Du kannst alles auch selbst eintragen.</p><p class="leise">Alles bleibt auf deinem ${GERAET}. Du kannst jede Angabe später in den Einstellungen ändern.</p><button class="quelle" style="margin-top:14px" data-a="zettel">${bild('blatt')}Lohnabrechnung einlesen</button>`],
   ['Dein Lohn', () => wahl('art', 'Beschäftigung', ARTEN) + wahl('lohnart', 'Bezahlung', LOHNARTEN) + (S.e.lohnart === 'fest' ? zf('gehalt', 'Monatsgehalt brutto in €', '', 'z. B. 3200') : zf('stundenlohn', 'Stundenlohn brutto in €', '', 'z. B. 18,50')) + zf('wochenStd', 'Wochenstunden laut Vertrag') + zf('zulage', 'Feste Zulagen pro Monat in €', 'Zum Beispiel Schicht- oder Pflegezulage. Sonst leer lassen.')],
   ['Deine Zuschläge', () => `<p class="leise">Prozent vom Stundenlohn. Bekommst du keine, lass die Felder leer.</p><div class="duo">${zf('zuschlag.nacht', 'Nacht %')}${zf('zuschlag.sonntag', 'Sonntag %')}${zf('zuschlag.feiertag', 'Feiertag %')}${zf('zuschlag.samstag', 'Samstag %')}</div><div class="duo"><label class="f"><span>Nacht ab</span><input type="time" data-t="zuschlag.nachtVon" value="${S.e.zuschlag.nachtVon}"></label><label class="f"><span>Nacht bis</span><input type="time" data-t="zuschlag.nachtBis" value="${S.e.zuschlag.nachtBis}"></label></div>`],
   ['Deine Steuer', () => (S.e.art === 'mini' ? '<p class="hin">Beim Minijob zahlt normalerweise der Arbeitgeber die Steuer. Wichtig ist hier nur das Bundesland.</p>' : wahl('stkl', 'Steuerklasse', KLASSEN)) + wahl('land', 'Bundesland (Arbeitsort)', Object.entries(Lohn.LAENDER)) + (S.e.art === 'mini' ? '' : sch('kirche', 'Kirchensteuer') + zf('kfb', 'Kinderfreibeträge', 'Steht auf der Lohnabrechnung, zum Beispiel 0,5 oder 1.'))],
@@ -188,13 +191,14 @@ function eingerichtet() { S.eingerichtet = true; sichern(); schliesse(); sicht =
 // ---------- Dienst bearbeiten ----------
 let ed = null;
 function editor() {
-  const d = ed.d, arb = d.art === 'arbeit';
-  blatt(titel(ed.kopf || datumLang(ed.tag)) + `<div class="wahl">${S.arten.filter(a => a.art !== 'frei').map(a => `<button data-a="edart" data-v="${esc(a.k)}" class="${a.k === d.k ? 'an' : ''}">${esc(a.k)} · ${esc(a.name)}</button>`).join('')}<button data-a="edart" data-v="" class="${d.k ? '' : 'an'}">Eigene Zeit</button></div>` +
+  const d = ed.d, arb = d.art === 'arbeit', fr = freiArt();
+  blatt(titel(ed.kopf || datumLang(ed.tag)) + `<div class="wahl">${S.arten.filter(a => a !== fr).map(a => `<button data-a="edart" data-v="${esc(a.k)}" class="${a.k === d.k ? 'an' : ''}">${esc(a.k)} · ${esc(a.name)}</button>`).join('')}<button data-a="edart" data-v="@frei" class="${istFrei(d) && d.k === freiTag().k ? 'an' : ''}">Frei</button><button data-a="edart" data-v="" class="${d.k || istFrei(d) ? '' : 'an'}">Eigene Zeit</button></div>` +
     (arb ? `<div class="duo"><label class="f"><span>Von</span><input type="time" id="edVon" value="${d.von || ''}"></label><label class="f"><span>Bis</span><input type="time" id="edBis" value="${d.bis || ''}"></label></div><label class="f"><span>Unbezahlte Pause in Minuten</span><input inputmode="numeric" id="edPause" value="${d.pause == null ? '' : d.pause}" placeholder="automatisch: 30, ab 9 Std. 45"></label>`
+      : istFrei(d) ? '<p class="leise" style="margin:4px 0 10px">An diesem Tag hast du frei. Er zählt nicht zu deinen Stunden.</p>'
       : `<label class="f"><span>Bezahlte Stunden</span><input inputmode="decimal" id="edStd" value="${d.std ? String(d.std).replace('.', ',') : ''}" placeholder="automatisch"></label>`) +
-    `<label class="f"><span>Notiz</span><input id="edNotiz" value="${esc(d.notiz)}"></label><button class="knopf" data-a="edok">Speichern</button>${ed.i >= 0 ? '<button class="knopf rot" data-a="edweg">Dienst löschen</button>' : ''}`);
+    `<label class="f"><span>Notiz</span><input id="edNotiz" value="${esc(d.notiz)}"></label><button class="knopf" data-a="edok">Speichern</button>${ed.i >= 0 ? `<button class="knopf rot" data-a="edweg">${arb ? 'Dienst' : 'Eintrag'} löschen</button>` : ''}`);
 }
-function edLesen() { const d = ed.d, v = i => $(i) && $(i).value.trim(); if (d.art === 'arbeit') { d.von = v('#edVon'); d.bis = v('#edBis'); const p = v('#edPause'); d.pause = p === '' ? '' : lesZahl(p); } else d.std = lesZahl(v('#edStd') || 0); d.notiz = v('#edNotiz'); }
+function edLesen() { const d = ed.d, v = i => $(i) && $(i).value.trim(); if (d.art === 'arbeit') { d.von = v('#edVon'); d.bis = v('#edBis'); const p = v('#edPause'); d.pause = p === '' ? '' : lesZahl(p); } else if ($('#edStd')) d.std = lesZahl(v('#edStd') || 0); d.notiz = v('#edNotiz'); }
 
 function artEditor(n, vor) {
   const a = n >= 0 ? S.arten[n] : Object.assign({ k: '', name: '', art: 'arbeit', von: '', bis: '', pause: '', farbe: FARBEN[S.arten.length % FARBEN.length] }, vor);
@@ -213,6 +217,7 @@ function ocr(cv) {
   return new Promise((ok, nein) => {
     const lies = w => w ? ok(w) : nein(new Error('Texterkennung fehlgeschlagen'));
     if (window.testOcr) return window.testOcr(cv).then(lies, nein);
+    if (W3) return W3.ocr(cv).then(lies, nein);
     if (!N) return nein(new Error('Die Foto-Erkennung läuft nur in der App auf dem Handy.'));
     const id = ++ocrId; wartend[id] = lies; setTimeout(() => { if (wartend[id]) { delete wartend[id]; nein(new Error('Die Erkennung hat zu lange gedauert.')); } }, 45000);
     N.ocr(id, cv.toDataURL('image/jpeg', 0.93).split(',')[1]);
@@ -235,12 +240,13 @@ const lies = datei => zweck === 'lohn' ? liesLohn(datei) : scanne(datei);
 const quellen = () => `<button class="quelle" data-a="kamera">${bild('kamera')}Foto aufnehmen</button><button class="quelle" data-a="bild">${bild('kalender')}Bild auswählen</button><button class="quelle" data-a="pdf">${bild('blatt')}PDF auswählen</button>`;
 function lohnStart() {
   zweck = 'lohn'; fund = null; lauf++;
-  blatt(titel('Lohnabrechnung einlesen') + `<p style="margin-bottom:8px">Die App sucht nach Lohn, Steuerklasse, Krankenkasse und weiteren Angaben. Du siehst alles, bevor es übernommen wird.</p><p class="leise" style="margin-bottom:14px">Das Bild bleibt auf dem Handy und wird nach dem Lesen nicht aufgehoben. Fotografiere die ganze Seite bei gutem Licht, gerade von oben.</p>` + quellen());
+  if (W3) W3.vorladen();
+  blatt(titel('Lohnabrechnung einlesen') + `<p style="margin-bottom:8px">Die App sucht nach Lohn, Steuerklasse, Krankenkasse und weiteren Angaben. Du siehst alles, bevor es übernommen wird.</p><p class="leise" style="margin-bottom:14px">Das Bild bleibt auf dem ${GERAET} und wird nach dem Lesen nicht aufgehoben. Fotografiere die ganze Seite bei gutem Licht, gerade von oben.</p>` + quellen());
 }
 async function liesLohn(datei) {
   const nr = ++lauf; blatt(titel('Abrechnung wird gelesen') + eule() + '<div class="dreh"></div><p class="leise" style="text-align:center">Das dauert ein paar Sekunden.</p>', true);
   try {
-    const b = await ladeBild(datei); let best = {}, blattBild = b;
+    let b = await ladeBild(datei); if (W3) { const v = (await W3.folge(b))[0]; if (v) b = drehe(b, v); } let best = {}, blattBild = b;
     let folge = [0];
     while (folge.length) {
       const v = folge.shift(), c = v ? drehe(b, v) : b, W = await ocr(c); if (nr !== lauf) return;
@@ -253,7 +259,7 @@ async function liesLohn(datei) {
     if (best.offen) await lohnNachlesen(blattBild, best); if (nr !== lauf) return;
     if (Object.keys(best).filter(k => k !== 'lohnart').length < 2) throw new Error('Auf diesem Bild habe ich keine Lohnabrechnung erkannt. Achte darauf, dass die ganze Seite scharf zu sehen ist.');
     fund = best; zeigeFund();
-  } catch (x) { if (nr === lauf) scanFehler(x); } finally { if (N) N.aufraeumen(); }
+  } catch (x) { if (nr === lauf) scanFehler(x); } finally { if (LESER) LESER.aufraeumen(); }
 }
 // Einzelne Zeichen wie „4“ oder „III“ übersieht die Texterkennung leicht: ausschneiden, vergrößern, dreimal nebeneinander lesen
 async function lohnNachlesen(b, f) {
@@ -299,6 +305,7 @@ function lohnOk() {
   if (schritt != null) { schritt = 1; assistent(true); toast(t + ' Geh die Schritte kurz durch.'); } else { schliesse(); zeichne(); toast(t); }
 }
 function scanStart() {
+  if (W3) W3.vorladen();
   zweck = 'plan';
   blatt(titel('Dienstplan einlesen') + `<label class="f"><span>Dein Name im Plan (falls mehrere Leute darauf stehen)</span><input data-n="name" value="${esc(S.e.name)}" autocomplete="off" placeholder="z. B. Müller, Anna"></label>
   <p class="leise" style="margin:6px 0 14px">Am besten klappt es bei gutem Licht, gerade von oben und mit den Tageszahlen im Bild.</p>` + quellen());
@@ -309,20 +316,20 @@ async function lesePdf(datei) {
   const nr = ++lauf;
   blatt(titel('PDF wird geöffnet') + eule() + '<div class="dreh"></div>', true); await pause();
   try {
-    if (!N) throw new Error('PDFs einlesen geht nur in der App auf dem Handy.');
+    if (!LESER) throw new Error('PDFs einlesen geht nur in der App auf dem Handy.');
     if (datei.size > 30e6) throw new Error('Diese PDF ist zu groß. Bis 30 MB klappt es.');
     const d = await b64(datei); if (nr !== lauf) return;
-    const n = N.pdfOeffnen(d);
+    const n = await LESER.pdfOeffnen(d); if (nr !== lauf) return;
     if (n === -1) throw new Error('Diese PDF ist mit einem Passwort geschützt. Mach am besten ein Bildschirmfoto davon und wähle es als Bild aus.');
     if (n < 1) throw new Error('Diese PDF kann die App nicht öffnen.');
     if (n === 1) return pdfSeite(0);
     blatt(titel('Welche Seite?') + `<p class="leise">Die PDF hat ${n} Seiten. Tippe auf die Seite mit ${zweck === 'lohn' ? 'deiner Lohnabrechnung' : 'deinem Dienstplan'}.</p><div class="seiten">${Array.from({ length: n }, (_, i) => `<button data-a="seite" data-v="${i}"><img alt="" id="ps${i}">Seite ${i + 1}</button>`).join('')}</div>`, true);
-    for (let i = 0; i < n; i++) { await pause(); if (nr !== lauf || !$('#ps' + i)) return; const s = N.pdfSeite(i, 420); if (s) $('#ps' + i).src = 'data:image/jpeg;base64,' + s; }
+    for (let i = 0; i < n; i++) { await pause(); if (nr !== lauf || !$('#ps' + i)) return; const s = await LESER.pdfSeite(i, 420); if (s && $('#ps' + i)) $('#ps' + i).src = 'data:image/jpeg;base64,' + s; }
   } catch (x) { if (nr === lauf) scanFehler(x); }
 }
 async function pdfSeite(i) {
   const nr = ++lauf; blatt(titel(zweck === 'lohn' ? 'Abrechnung wird gelesen' : 'Dienstplan wird gelesen') + eule() + '<div class="dreh"></div>', true); await pause(); if (nr !== lauf) return;
-  const s = N.pdfSeite(i, 3600); if (!s) return scanFehler(new Error('Diese Seite kann die App nicht lesen.'));
+  const s = await LESER.pdfSeite(i, 3600); if (nr !== lauf) return; if (!s) return scanFehler(new Error('Diese Seite kann die App nicht lesen.'));
   const r = atob(s), u = new Uint8Array(r.length); for (let k = 0; k < r.length; k++) u[k] = r.charCodeAt(k);
   await lies(new Blob([u], { type: 'image/jpeg' }));
 }
@@ -332,7 +339,7 @@ async function scanne(datei) {
   blatt(titel('Dienstplan wird gelesen') + eule() + '<div class="dreh"></div><p class="leise" style="text-align:center">Das dauert ein paar Sekunden.</p>', true);
   try {
     let bild = await ladeBild(datei), best = null;
-    for (const v of [0, 1, 3, 2]) {
+    for (const v of W3 ? await W3.folge(bild) : [0, 1, 3, 2]) {
       const c = v ? drehe(bild, v) : bild, W = await ocr(c); if (nr !== lauf) return;
       const r = Plan.erkenne(W, { name: S.e.name, arten: S.arten }), q = r.tage.length || (r.brauchtZeile ? 10 : 0);
       if (!best || q > best.q) best = { q, c, W };
@@ -443,7 +450,7 @@ const revTag = t => { const d = new Date(t.datum + 'T12:00'), v = (scan.j - scan
 function planZeile(t, i) {
   const d = scan.r.typ === 'wochen' ? null : revTag(t), wo = d ? `am ${d.getDate()}.${d.getMonth() + 1}.` : `${WT7[t.wt]}, ${t.woche + 1}. Woche`, e = t.eintrag, x = e && e.dienste[0], frage = e && (e.unbekannt || e.unklar);
   const wert = e && e.dienste.length > 1 ? '*' : x ? (x.k && gleich(x) ? x.k : '*') : '';
-  return `<div class="pz ${frage ? 'frage' : ''}"><span>${d ? `<b>${WTAGE[d.getDay()]}</b> ${d.getDate()}.${d.getMonth() + 1}.` : `<b>${WT7[t.wt].slice(0, 2)}</b>`}</span><select data-p="${i}" aria-label="Dienst ${wo}">${frage ? `<option value="?" selected>${e.unbekannt ? 'Kürzel „' + esc(e.unbekannt) + '“?' : 'Nicht lesbar, bitte wählen'}</option>` : ''}<option value="" ${wert === '' && !frage ? 'selected' : ''}>${e && e.frei ? 'Frei' : '–'}</option>${wert === '*' ? `<option value="*" selected>${e.dienste.map(y => (y.k ? esc(y.k) + ' ' : '') + y.von + '–' + y.bis).join(' und ')}</option>` : ''}${S.arten.filter(a => a.art !== 'frei').map(a => `<option value="${esc(a.k)}" ${a.k === wert ? 'selected' : ''}>${esc(a.k)} · ${esc(a.name)}${a.von ? ' ' + a.von + '–' + a.bis : ''}</option>`).join('')}<option value="+">Andere Uhrzeit …</option></select></div>`;
+  return `<div class="pz ${frage ? 'frage' : ''}"><span>${d ? `<b>${WTAGE[d.getDay()]}</b> ${d.getDate()}.${d.getMonth() + 1}.` : `<b>${WT7[t.wt].slice(0, 2)}</b>`}</span><select data-p="${i}" aria-label="Dienst ${wo}">${frage ? `<option value="?" selected>${e.unbekannt ? 'Kürzel „' + esc(e.unbekannt) + '“?' : 'Nicht lesbar, bitte wählen'}</option>` : ''}<option value="" ${wert === '' && !frage ? 'selected' : ''}>${e && e.frei || scan.leerFrei !== false ? 'Frei' : '–'}</option>${wert === '*' ? `<option value="*" selected>${e.dienste.map(y => (y.k ? esc(y.k) + ' ' : '') + y.von + '–' + y.bis).join(' und ')}</option>` : ''}${S.arten.filter(a => a.art !== 'frei').map(a => `<option value="${esc(a.k)}" ${a.k === wert ? 'selected' : ''}>${esc(a.k)} · ${esc(a.name)}${a.von ? ' ' + a.von + '–' + a.bis : ''}</option>`).join('')}<option value="+">Andere Uhrzeit …</option></select></div>`;
 }
 
 // ---------- Wochenplan mit Startdatum ----------
@@ -459,9 +466,11 @@ function wochenTage(r) {
   for (let i = 0, d = mo; d <= ende; d = plusTage(mo, ++i)) if (d >= ab) l.push({ k: Lohn.iso(d), t: r.tage[((r.woche1 + Math.floor(i / 7)) % r.wochen) * 7 + i % 7] });
   return l;
 }
-const istArbeit = d => d.art === 'arbeit';
+const istArbeit = d => d.art === 'arbeit', bleibt = d => d.art === 'urlaub' || d.art === 'krank';
+const leerWahl = () => scan.r.tage.some(t => !t.eintrag) ? `<label class="sch"><span>Leere Tage als „Frei“ eintragen</span><input type="checkbox" id="pLeer" ${scan.leerFrei !== false ? 'checked' : ''}></label>` : '';
+const freiText = n => n ? ` und ${n === 1 ? '1 freier Tag' : n + ' freie Tage'}` : '';
 function pruefenWochen() {
-  const r = scan.r, pos = $('#inhalt').scrollTop, l = r.start ? wochenTage(r) : [], n = l.reduce((s, x) => s + (x.t.eintrag && !x.t.eintrag.unklar && !x.t.eintrag.unbekannt && !(S.tage[x.k] || []).some(d => !istArbeit(d)) ? x.t.eintrag.dienste.length : 0), 0);
+  const r = scan.r, pos = $('#inhalt').scrollTop, l = r.start ? wochenTage(r) : [], n = l.reduce((s, x) => s + (x.t.eintrag && !x.t.eintrag.unklar && !x.t.eintrag.unbekannt && !(S.tage[x.k] || []).some(bleibt) ? x.t.eintrag.dienste.length : 0), 0);
   const unklar = r.tage.filter(t => t.eintrag && (t.eintrag.unklar || t.eintrag.unbekannt)).length, alt = l.filter(x => (S.tage[x.k] || []).some(istArbeit)).length, ende = l.length ? mittag(l[l.length - 1].k) : null;
   const wahl = (id, o, v) => `<select id="${id}">${o.map(([k, t]) => `<option value="${k}" ${k === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
   blatt(titel('Stimmt das so?') + `<div class="streifen" id="streifen"></div>
@@ -472,20 +481,21 @@ function pruefenWochen() {
   ${ende ? `<p class="leise">Eingetragen wird bis ${ende.getDate()}.${ende.getMonth() + 1}.${ende.getFullYear()}.${r.dauer !== '0' ? ' Der Plan wiederholt sich bis dahin.' : ''}</p>` : ''}
   ${alt ? `<div class="hin">An ${alt === 1 ? 'einem Tag' : alt + ' Tagen'} in dieser Zeit stehen schon Dienste. Sie werden durch diesen Plan ersetzt. Urlaub und Krankheit bleiben stehen.</div>` : ''}
   ${unklar ? `<div class="hin">${unklar === 1 ? 'Ein Tag ist' : unklar + ' Tage sind'} nicht sicher lesbar und unten markiert.</div>` : ''}
+  ${leerWahl()}
   ${Array.from({ length: r.wochen }, (_, w) => `<h3 class="wochenkopf">${w + 1}. Woche</h3>${r.summeFalsch[w] && !r.tage.some(t => t.woche === w && t.geaendert) ? '<div class="hin">Die Stunden passen nicht zur Summe auf dem Plan. Bitte vergleiche diese Woche.</div>' : ''}${r.tage.map((t, i) => t.woche === w ? planZeile(t, i) : '').join('')}`).join('')}
   <div class="unten"><button class="knopf" data-a="uebernehmen" ${n ? '' : 'disabled'}>${n === 1 ? '1 Dienst' : n + ' Dienste'} in den Kalender übernehmen</button></div>`, true);
   $('#inhalt').scrollTop = pos; streifen();
 }
 function uebernehmenWochen() {
-  const r = scan.r, l = wochenTage(r); let n = 0, ohne = 0, erster = null; const heute = Lohn.iso(new Date());
+  const r = scan.r, l = wochenTage(r); let n = 0, fr = 0, ohne = 0, erster = null; const heute = Lohn.iso(new Date());
   for (const { k, t } of l) {
     const e = t.eintrag, alt = S.tage[k] || [];
     if (e && (e.unklar || e.unbekannt)) { ohne++; continue; }
-    if (alt.some(d => !istArbeit(d))) continue;
-    if (e && e.dienste.length) { S.tage[k] = e.dienste.map(d => Object.assign({}, d)); n += e.dienste.length; if (!erster || erster < heute) erster = k; } else delete S.tage[k];
+    if (alt.some(bleibt)) continue;
+    if (e && e.dienste.length) { S.tage[k] = e.dienste.map(d => Object.assign({}, d)); n += e.dienste.length; if (!erster || erster < heute) erster = k; } else if ((e && e.frei) || scan.leerFrei !== false) { S.tage[k] = [freiTag()]; fr++; } else delete S.tage[k];
   }
   const z = mittag(erster || r.start); sichern(); J = z.getFullYear(); M = z.getMonth() + 1; gewaehlt = erster; schliesse(); sicht = 'kalender'; zeichne(true);
-  toast(`${n === 1 ? '1 Dienst' : n + ' Dienste'} übernommen.` + (ohne ? ` ${ohne} offene Tage ausgelassen.` : ''));
+  toast(`${n === 1 ? '1 Dienst' : n + ' Dienste'}${freiText(fr)} übernommen.` + (ohne ? ` ${ohne} offene Tage ausgelassen.` : ''));
 }
 function pruefen() {
   const r = scan.r, pos = $('#inhalt').scrollTop;
@@ -501,6 +511,7 @@ function pruefen() {
   ${r.zeilenName ? `<p class="leise">Gelesene Zeile: <b>${esc(r.zeilenName)}</b> <button data-a="andere" style="text-decoration:underline;padding:12px 6px">ändern</button></p>` : ''}
   ${unb.map(k => `<div class="hin">Das Kürzel <b>${esc(k)}</b> kenne ich noch nicht.<button class="knopf hell" style="margin-top:8px" data-a="lerne" data-v="${esc(k)}">Uhrzeit für ${esc(k)} eintragen</button></div>`).join('')}
   ${unklar ? `<div class="hin">${unklar === 1 ? 'Ein Feld war' : unklar + ' Felder waren'} nicht lesbar und ${unklar === 1 ? 'ist' : 'sind'} unten markiert.</div>` : ''}
+  ${leerWahl()}
   <div>${r.tage.map(planZeile).join('')}</div>
   <div class="unten"><button class="knopf" data-a="uebernehmen" ${n ? '' : 'disabled'}>${n === 1 ? '1 Eintrag' : n + ' Einträge'} in den Kalender übernehmen</button></div>`, true);
   $('#inhalt').scrollTop = pos; streifen();
@@ -521,14 +532,16 @@ function streifen() {
 }
 function uebernehmen() {
   if (scan.r.typ === 'wochen') return uebernehmenWochen();
-  let n = 0, erster = null, ohne = 0;
+  let n = 0, fr = 0, erster = null, ohne = 0;
   for (const t of scan.r.tage) {
-    const e = t.eintrag; if (!e) continue; if (e.unbekannt || e.unklar) { ohne++; continue; }
-    const k = Lohn.iso(revTag(t));
-    if (e.dienste.length) { S.tage[k] = e.dienste.map(d => Object.assign({}, d)); n += e.dienste.length; erster = erster || k; } else delete S.tage[k];
+    const e = t.eintrag, k = Lohn.iso(revTag(t));
+    // Leere Felder ändern nichts, was schon eingetragen ist
+    if (!e) { if (scan.leerFrei !== false && !(S.tage[k] || []).length) { S.tage[k] = [freiTag()]; fr++; } continue; }
+    if (e.unbekannt || e.unklar) { ohne++; continue; }
+    if (e.dienste.length) { S.tage[k] = e.dienste.map(d => Object.assign({}, d)); n += e.dienste.length; erster = erster || k; } else { S.tage[k] = [freiTag()]; fr++; }
   }
   sichern(); J = scan.j; M = scan.m; gewaehlt = erster; schliesse(); sicht = 'kalender'; zeichne(true);
-  toast(`${n === 1 ? '1 Eintrag' : n + ' Einträge'} übernommen.` + (ohne ? ` ${ohne} offene Felder ausgelassen.` : ''));
+  toast(`${n === 1 ? '1 Eintrag' : n + ' Einträge'}${freiText(fr)} übernommen.` + (ohne ? ` ${ohne} offene Felder ausgelassen.` : ''));
 }
 
 // ---------- Bedienung ----------
@@ -538,11 +551,15 @@ const A = {
   tag(v) { gewaehlt = v; zeichne(); },
   lohn() { sicht = 'einstellungen'; offen.lohn = true; zeichne(true); },
   bearbeite(v) { const i = +v, a = S.arten.find(x => x.art === 'arbeit'); ed = { tag: gewaehlt, i, d: i >= 0 ? kopie(S.tage[gewaehlt][i]) : a ? { k: a.k, art: 'arbeit', von: a.von, bis: a.bis, pause: a.pause } : { k: '', art: 'arbeit', von: '', bis: '' } }; editor(); },
-  edart(v) { edLesen(); const a = artVon(v); Object.assign(ed.d, a ? { k: a.k, art: a.art, von: a.von, bis: a.bis, pause: a.pause } : { k: '', art: 'arbeit' }); editor(); },
+  freitag() { S.tage[gewaehlt] = [freiTag()]; sichern(); zeichne(); },
+  edart(v) { edLesen(); const a = v === '@frei' ? freiTag() : artVon(v); Object.assign(ed.d, a ? { k: a.k, art: a.art, von: a.von, bis: a.bis, pause: a.pause } : { k: '', art: 'arbeit' }); editor(); },
   edok() {
     edLesen(); const d = ed.d; if (d.art === 'arbeit' && (!d.von || !d.bis || d.von === d.bis)) return toast('Bitte Anfang und Ende eintragen.');
-    if (ed.scan != null) { const t = ed.scan, s = ed.stand; ed = null; scan = s; scan.r.tage[t].eintrag = { roh: '', dienste: [d] }; scan.r.tage[t].geaendert = true; return pruefen(); }
-    const l = S.tage[ed.tag] || (S.tage[ed.tag] = []); if (ed.i >= 0) l[ed.i] = d; else l.push(d); sichern(); schliesse(); zeichne();
+    if (ed.scan != null) { const t = ed.scan, s = ed.stand; ed = null; scan = s; scan.r.tage[t].eintrag = istFrei(d) ? { roh: '', dienste: [], frei: true } : { roh: '', dienste: [d] }; scan.r.tage[t].geaendert = true; return pruefen(); }
+    let l = [...(S.tage[ed.tag] || [])]; if (ed.i >= 0) l[ed.i] = d; else l.push(d);
+    // Frei und Dienst am selben Tag schließen sich aus: Es gilt, was zuletzt gewählt wurde
+    const weg = istFrei(d) ? l.filter(x => x !== d) : []; l = istFrei(d) ? [d] : l.filter(x => !istFrei(x));
+    S.tage[ed.tag] = l; sichern(); schliesse(); zeichne(); if (weg.length) toast('Der Tag ist jetzt frei. Der Eintrag davor wurde ersetzt.');
   },
   edweg() { const l = S.tage[ed.tag]; l.splice(ed.i, 1); if (!l.length) delete S.tage[ed.tag]; sichern(); schliesse(); zeichne(); },
   art(v) { artEditor(+v); },
@@ -561,7 +578,7 @@ const A = {
     schliesse(); zeichne();
   },
   artweg(v) { S.arten.splice(+v, 1); sichern(); schliesse(); zeichne(); },
-  zu() { if (zweck === 'lohn' && schritt != null) { if (N) N.aufraeumen(); zweck = 'plan'; fund = null; lauf++; return assistent(true); } if (ed && ed.scan != null) { scan = ed.stand; ed = null; return pruefen(); } if (scan && $('#aK')) return pruefen(); schliesse(); zeichne(); },
+  zu() { if (zweck === 'lohn' && schritt != null) { if (LESER) LESER.aufraeumen(); zweck = 'plan'; fund = null; lauf++; return assistent(true); } if (ed && ed.scan != null) { scan = ed.stand; ed = null; return pruefen(); } if (scan && $('#aK')) return pruefen(); schliesse(); zeichne(); },
   kamera() { $('#fKamera').value = ''; $('#fKamera').click(); }, bild() { $('#fBild').value = ''; $('#fBild').click(); },
   pdf() { $('#fPdf').value = ''; $('#fPdf').click(); }, seite(v) { pdfSeite(+v); },
   einrichten() { schritt = 0; assistent(true); },
@@ -572,6 +589,7 @@ const A = {
     eingerichtet(); toast('Fertig. Tippe unten auf „Foto“, um deinen Dienstplan einzulesen.');
   },
   design(v) { S.e.design = v; sichern(); thema(); zeichne(); },
+  installieren() { W3.installieren(); },
   update() { toast('Ich schaue nach …'); N.updateSuchen(); }, apk() { N.apkHolen(); },
   zettel: lohnStart, lohnOk,
   nochmal() { if (zweck === 'lohn') return lohnStart(); schliesse(); scanStart(); },
@@ -594,6 +612,7 @@ document.addEventListener('change', e => {
   if (t.id === 'fPdf') { if (t.files[0]) lesePdf(t.files[0]); return; }
   if (d.az) { const [i, k] = d.az.split('.'), a = S.arten[i]; if (t.value && t.value !== a[k === 'von' ? 'bis' : 'von']) { a[k] = t.value; sichern(); } else { t.value = a[k]; toast('Anfang und Ende müssen verschieden sein.'); } return; }
   if (t.id === 'fDaten') { if (t.files[0]) t.files[0].text().then(x => { const n = JSON.parse(x); if (!n.e || !n.tage) throw 0; S = ergaenze(n); sichern(); thema(); zeichne(); toast('Sicherung geladen.'); }).catch(() => toast('Das ist keine JustWork-Sicherung.')); return; }
+  if (t.id === 'pLeer') { scan.leerFrei = t.checked; return pruefen(); }
   if (t.id === 'wStart') { if (t.value) { scan.r.start = t.value; scan.r.startSicher = true; } return pruefen(); }
   if (t.id === 'wErste') { scan.r.woche1 = +t.value; return pruefen(); }
   if (t.id === 'wDauer') { scan.r.dauer = t.value; return pruefen(); }

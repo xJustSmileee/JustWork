@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="app-version" content="1.7.0">
+<meta name="app-version" content="1.8.0">
 <meta name="app-native" content="1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' data: blob:">
 <title>JustWork</title>
@@ -43,6 +43,8 @@ main .kopf{background:var(--karte);border:1px solid var(--gold);border-radius:18
 .tag.heute{box-shadow:inset 0 0 0 2px var(--akzent)}
 .tag.an{box-shadow:inset 0 0 0 2px var(--text)}
 .chip{display:block;border-radius:7px;margin:3px 2px 0;font-size:13px;font-weight:700;line-height:1.5;color:#fff;overflow:hidden;white-space:nowrap}
+.chip.frei{background:none;color:var(--gruen);box-shadow:inset 0 0 0 1.5px var(--gruen)}
+[data-dunkel] .chip.frei{color:var(--text)}
 .chip.zwei{line-height:1.15;font-size:12px;margin-top:2px}
 .dienst{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:9px 0;min-height:48px}
 .dienst .p{min-width:44px;padding:5px 8px;border-radius:9px;color:#fff;font-weight:700;text-align:center;font-size:14px}
@@ -68,7 +70,7 @@ nav .foto{color:var(--akzent);font-weight:700}
 label.f{display:block;padding:9px 0}
 label.f>span{display:block;font-size:14px;color:var(--leise);margin-bottom:4px}
 label.f input,label.f select,.eing{width:100%;background:var(--feld);border:1px solid var(--linie);border-radius:11px;padding:11px 12px;min-height:48px;appearance:none;-webkit-appearance:none}
-.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}.duo>*{min-width:0}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:10px}.duo>*{min-width:0}.duo>.knopf{margin:0;padding-left:6px;padding-right:6px;font-size:15px}
 label.sch{display:flex;align-items:center;gap:12px;padding:10px 0;min-height:48px}
 label.sch span{flex:1}
 label.sch input{appearance:none;-webkit-appearance:none;width:50px;height:30px;border-radius:15px;background:var(--linie);position:relative;flex:none}
